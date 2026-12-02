@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import hashlib
 from pathlib import Path
 from time import perf_counter
 
@@ -51,6 +52,7 @@ def save_fields(solver, target):
         "boundary": solver.cfg.get("boundary", {}),
         "axis_regularization": solver.cfg.get("solver", {}).get("axis_regularization", "legacy"),
         "source_fingerprint": getattr(solver, "run_fingerprint", None),
+        "config_sha256": hashlib.sha256(yaml.safe_dump(solver.cfg,sort_keys=True).encode("utf8")).hexdigest(),
     }
     (path/"fields_metadata.json").write_text(json.dumps(metadata, indent=2, allow_nan=False), encoding="utf8")
     if solver.cfg.get("output", {}).get("save_fields_npz", True):
@@ -61,6 +63,25 @@ def save_fields(solver, target):
             for name, values in arrays.items():
                 h5.create_dataset(name, data=values, compression="gzip")
     return arrays
+
+
+def save_wave_analysis(solver, target):
+    from wave_analysis import wave_result_report
+    solver.compute_wave_structure()
+    root = Path(target)
+    root.mkdir(parents=True, exist_ok=True)
+    report = wave_result_report(solver.wave_result, solver.r)
+    report.update(frequency_Hz=float(solver.cfg['wave']['frequency']),
+                  m_mode=int(solver.cfg['wave'].get('m_mode',0)),
+                  source_fingerprint=getattr(solver,'run_fingerprint',None),
+                  numerical_field_converged=bool(solver.converged))
+    (root/'wave_analysis.json').write_text(json.dumps(report,indent=2,allow_nan=False),encoding='utf8')
+    np.savez_compressed(root/'wave_analysis_traces.npz',z=solver.kz_z,
+        phase=solver.kz_phase,phase_fit=solver.kz_phase_fit,
+        apparent_kz_rad_m=solver.kz_local_phase,
+        apparent_kz_low_rad_m=solver.kz_local_phase_low,
+        apparent_kz_high_rad_m=solver.kz_local_phase_high)
+    return report
 
 
 def main(config_path="config.yaml", *, dry_run=False):
@@ -87,6 +108,8 @@ def main(config_path="config.yaml", *, dry_run=False):
     diagnostics.plot_magnetic_field_map()
     diagnostics.plot_magnetic_profiles()
     diagnostics.plot_wave_structure()
+    diagnostics.plot_wave_analysis_diagnostics()
+    save_wave_analysis(solver, output)
     diagnostics.plot_absorbed_power()
     diagnostics.plot_poynting()
     diagnostics.plot_power_budget()

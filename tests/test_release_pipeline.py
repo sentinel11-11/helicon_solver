@@ -78,3 +78,13 @@ def test_scan_failure_recorded_before_exit(tmp_path, monkeypatch):
     root = tmp_path / "results"
     assert (root / "dispersion_scan.csv").is_file()
     assert (root / "f9.8MHz_m0" / "failure.json").is_file()
+
+
+def test_preflight_reports_only_cli_selected_cases(tmp_path, capsys):
+    path=_test_config(tmp_path)
+    cfg=load_config(path)
+    cfg['wave']['frequencies']=[5e6,10e6,15e6]
+    path.write_text(yaml.safe_dump(cfg),encoding='utf8')
+    run_scan(str(path),dry_run=True,frequencies_mhz=[10.])
+    output=capsys.readouterr().out
+    assert '[preflight] planned cases=1' in output

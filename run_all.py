@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -17,7 +18,7 @@ import numpy as np
 import yaml
 
 from diagnostics import Diagnostics
-from main import load_config, save_fields
+from main import load_config, save_fields, save_wave_analysis
 from plasma import configured_theoretical_kz
 from preflight import print_preflight, validate_project_config
 from solver import HeliconSolver, select_dispersion_mode
@@ -40,6 +41,8 @@ COLUMNS = (
     "eigenmode_qep_relative_residual", "boundary_passivity_passed", "boundary_formulation",
     "absorbing_layer_work_W",
     "residual_equation_space", "axis_regularization",
+    "kz_driven_field_signed_rad_m", "wave_fit_rank_one_ceiling",
+    "wave_fit_observed_phase_cycles", "physical_validation_established",
 )
 
 SOURCE_FILES = (
@@ -151,13 +154,13 @@ def _plot_summary(rows: list[dict[str, Any]], modes: list[int], path: Path, dpi:
                 marker="x", s=50, label=f"unverified radial mode, m={mode}",
             )
         ax.plot(freq, [r["kz_whistler_asymptote_cm_inv"] for r in sequence],
-                "--", alpha=0.6, label=f"whistler asymptote, m={mode}")
+                "--", alpha=0.6, marker=".", label=f"whistler asymptote, m={mode}")
         accepted = [r for r in sequence if r["phase_fit_reliable"]]
         if accepted:
             ax.scatter([r["frequency_MHz"] for r in accepted],
                        [r["kz_driven_field_phase_cm_inv"] for r in accepted],
                        marker="+", s=55, label=f"accepted field fit, m={mode}")
-    ax.set(xlabel="f, MHz", ylabel=r"Re($k_z$), cm$^{-1}$", title="Helicon FDFD dispersion (mesh quality indicated)")
+    ax.set(xlabel="f, MHz", ylabel=r"$|\mathrm{Re}(k_z)|$, cm$^{-1}$", title="Helicon FDFD dispersion (mesh quality indicated)")
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=7, ncol=2)
     fig.savefig(path, dpi=dpi, bbox_inches="tight")
@@ -213,6 +216,10 @@ def _result_row(solver: HeliconSolver, selected: dict[str, Any], f: float, m: in
         "absorbing_layer_work_W": solver.power_budget["full_grid_operator_work"]["combined_absorbing_layer_work_W"],
         "residual_equation_space": solver.residual_equation_space,
         "axis_regularization": selected.get("axis_regularization", "legacy"),
+        "kz_driven_field_signed_rad_m": float(field_k) if valid else None,
+        "wave_fit_rank_one_ceiling": solver.kz_wave_diagnostics["rank_one_ceiling"],
+        "wave_fit_observed_phase_cycles": solver.kz_wave_diagnostics["observed_phase_cycles"],
+        "physical_validation_established": False,
     }
 
 
@@ -230,8 +237,6 @@ def main(
     path = Path(config_path).resolve()
     base = load_config(str(path))
     report = validate_project_config(base)
-    print_preflight(report)
-
     frequencies = sorted(set(float(f) for f in base["wave"]["frequencies"]))
     azimuthal_modes = sorted(set(int(m) for m in base["wave"]["m_modes"]))
     if modes is not None:
@@ -248,6 +253,8 @@ def main(
     if not frequencies or not azimuthal_modes:
         raise ValueError("No cases remain after filtering")
 
+    report = replace(report, frequency_count=len(frequencies), mode_count=len(azimuthal_modes))
+    print_preflight(report)
     runs = [(f, m) for f in frequencies for m in azimuthal_modes]
     print("=" * 68)
     print("HELICON FDFD SCAN: vector fields and radial eigenmodes")
@@ -314,6 +321,7 @@ def main(
             if save_fields_enabled:
                 save_fields(solver, case_dir)
             solver.compute_wave_structure()
+            save_wave_analysis(solver, case_dir)
             candidate_modes = solver.compute_dispersion_modes()
             _atomic_json(case_dir / "radial_solver.json", solver.dispersion_diagnostics)
             k_theory = configured_theoretical_kz(
@@ -352,6 +360,7 @@ def main(
                 diag.plot_magnetic_field_map()
                 diag.plot_magnetic_profiles()
                 diag.plot_wave_structure()
+                diag.plot_wave_analysis_diagnostics()
                 diag.plot_eigenmode_profile(selected)
                 diag.compare_with_theory(selected)
                 if base["output"].get("scan_extra_plots", True):
@@ -403,6 +412,7 @@ def main(
     print(f"\n[finished] {success}/{len(rows)} successful; results: {output}")
     print("[NOTE] Radial eigenmodes are local to the reference z slice; the whistler curve is an asymptote.")
     print("[NOTE] Only accepted driven-field fits are included in the numeric dispersion comparison.")
+    print("[NOTE] A successful case means a completed numerical calculation, not established physical validation.")
     return rows
 
 

@@ -523,7 +523,12 @@ class HeliconSolver:
         self.kz_z = result.z
         self.kz_phase = result.phase
         self.kz_phase_slope = result.phase_slope
-        self.kz_phase_fit = result.phase_slope * (result.z - np.mean(result.z)) + np.mean(result.phase)
+        self.kz_phase_fit = result.phase_fit
+        self.wave_result = result
+        self.kz_wave_diagnostics = result.diagnostics
+        self.kz_local_phase = result.local_kz
+        self.kz_local_phase_low = result.local_kz_low
+        self.kz_local_phase_high = result.local_kz_high
         self.kz_component = result.component
         self.kz_radial_index = result.radial_index
         self.kz_fit_quality = result.quality
@@ -549,7 +554,8 @@ class HeliconSolver:
             print(
                 f"[field-fit] rejected: {result.reason}; "
                 f"purity={result.purity:.3f}, cycles={result.cycles:.2f}, "
-                f"spread={result.spread/100:.4f} 1/cm"
+                f"spread={result.spread/100:.4f} 1/cm; "
+                f"rank-one ceiling={result.diagnostics['rank_one_ceiling']:.3f}"
             )
         return result.kz, self.kz_alpha
 

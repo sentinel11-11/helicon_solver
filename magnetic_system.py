@@ -75,9 +75,19 @@ def _solenoid_field(R: np.ndarray, Z: np.ndarray, spec: dict[str, Any], length: 
         samples = int(section.get("axial_samples", max(8, min(128, round(abs(turns) / 4.0)))))
         if turns <= 0 or samples < 2:
             raise ValueError("Solenoid turns must be positive and axial_samples must be at least 2")
-        positions = np.linspace(start, end, samples)
-        weight = turns / samples
-        for z_loop in positions:
+        quadrature = str(section.get("axial_quadrature", solenoid.get("axial_quadrature", "gauss_legendre")))
+        if quadrature == "gauss_legendre":
+            nodes, weights = np.polynomial.legendre.leggauss(samples)
+            positions = .5*(start+end) + .5*(end-start)*nodes
+            turn_weights = .5*turns*weights
+        elif quadrature == "legacy_equal_endpoints":
+            # Reproduction only: endpoints with full weights create an artificial
+            # excess of turns at the common boundary of adjoining sections.
+            positions = np.linspace(start,end,samples)
+            turn_weights = np.full(samples,turns/samples)
+        else:
+            raise ValueError("solenoid.axial_quadrature must be gauss_legendre or legacy_equal_endpoints")
+        for z_loop, weight in zip(positions,turn_weights):
             loop_br, loop_bz = _loop_field(R, Z - z_loop, radius, current * weight)
             br += loop_br
             bz += loop_bz
@@ -217,6 +227,7 @@ def build_magnetic_field(r: np.ndarray, z: np.ndarray, R: np.ndarray, Z: np.ndar
         "magnet_length_m": 0.608,
         "magnet_cross_section_m": 0.018,
         "solenoid_sections": 2,
+        "solenoid_axial_quadrature": [str(section.get("axial_quadrature", spec.get("solenoid", {}).get("axial_quadrature", "gauss_legendre"))) for section in spec.get("solenoid", {}).get("sections", [])],
         "normalization_enabled": normalized,
         "normalization_mode": normalization_mode,
         "normalization_scale": scale,
@@ -272,6 +283,7 @@ def build_magnetic_field_3d(x: np.ndarray, y: np.ndarray, z: np.ndarray,
         "magnet_length_m": 0.608,
         "magnet_cross_section_m": 0.018,
         "solenoid_sections": 2,
+        "solenoid_axial_quadrature": [str(section.get("axial_quadrature", spec.get("solenoid", {}).get("axial_quadrature", "gauss_legendre"))) for section in spec.get("solenoid", {}).get("sections", [])],
         "normalization_enabled": normalized,
         "normalization_mode": normalization_mode,
         "normalization_scale": scale,

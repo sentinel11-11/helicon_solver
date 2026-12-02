@@ -113,8 +113,26 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
     if radius + 3 * width >= extent * (1.0 - radial_pml / nr):
         raise ValueError("Antenna radial source overlaps the PML")
 
+    for name in ('kz_fit_min_cycles','kz_fit_max_rad_m','kz_fit_max_alpha_m_inv'):
+        if name in s and (not np.isfinite(float(s[name])) or float(s[name]) <= 0):
+            raise ValueError(f"solver.{name} must be finite and positive")
+    purity=float(s.get('kz_fit_min_purity',.85))
+    if not np.isfinite(purity) or not 0 < purity <= 1:
+        raise ValueError('solver.kz_fit_min_purity must be in (0, 1]')
+    solenoid=p.get('magnetic_field',{}).get('solenoid',{})
+    for section in solenoid.get('sections',[]):
+        quadrature=section.get('axial_quadrature',solenoid.get('axial_quadrature','gauss_legendre'))
+        if quadrature not in ('gauss_legendre','legacy_equal_endpoints'):
+            raise ValueError('Unknown solenoid axial_quadrature')
+
     unknowns = 3 * nr * nz
     warnings = []
+    if solenoid.get('sections'):
+        quadratures=[section.get('axial_quadrature',solenoid.get('axial_quadrature','gauss_legendre')) for section in solenoid['sections']]
+        if 'legacy_equal_endpoints' in quadratures:
+            warnings.append('Legacy equal-endpoint solenoid sampling is for reproduction only; a shared section endpoint creates an artificial field pileup')
+        elif any(int(section.get('axial_samples',16)) < 64 for section in solenoid['sections']):
+            warnings.append('Solenoid quadrature uses fewer than 64 samples per section; check convergence before interpreting fine axial structure')
     if axis_method == "coupled_m1":
         warnings.append("For m=+/-1, coupled first-cell axis closure removes Nz unknowns; residual is checked in the constrained Galerkin equations")
     if pml_formulation == "tensor":
