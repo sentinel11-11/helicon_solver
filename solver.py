@@ -198,14 +198,22 @@ class HeliconSolver:
             f"[magnetic] div(B) relative max={div_report['relative_max']:.3e}, "
             f"rms={div_report['relative_rms']:.3e}"
         )
+        plasma_div = div_report.get("plasma", div_report)
+        if "plasma" in div_report:
+            print(f"[magnetic plasma] div(B) relative max={plasma_div['relative_max']:.3e}, "
+                  f"rms={plasma_div['relative_rms']:.3e}; r < {self.r0:g} m")
         div_check = self.cfg["plasma"].get("magnetic_field", {}).get("divergence_check", {})
         if div_check.get("enabled", True):
             threshold = float(div_check.get("relative_warn", 0.05))
-            if div_report["relative_max"] > threshold:
+            if plasma_div["relative_max"] > threshold:
                 print(
-                    f"[magnetic warning] div(B) exceeds relative threshold {threshold:.3e}; "
+                    f"[magnetic warning] Plasma-domain div(B) exceeds relative threshold {threshold:.3e}; "
                     "refine the cylindrical grid before interpreting field gradients"
                 )
+            elif div_report["relative_max"] > threshold:
+                print("[magnetic note] Full-grid divergence exceeds the threshold outside the plasma; "
+                      "the expanded domain may intersect idealized magnetic hardware. "
+                      "The outside-plasma background is not validated by the plasma-domain check")
         self.n_e_r = np.mean(self.background.n_e, axis=1)
         self.S2, self.D2, self.P2 = _stix_arrays(
             self.background.n_e, np.hypot(self.background.B_r, self.background.B_z),

@@ -1,0 +1,48 @@
+{
+  "scope": "CAD antenna diameter correction; controlled RF geometry, not calibrated installation model",
+  "config": "config_antenna80mm_gap40mm_300x800.yaml",
+  "antenna_centerline_diameter_m": 0.08,
+  "antenna_radius_m": 0.04,
+  "source_sigma_m": 0.0005,
+  "source_3sigma_outer_m": 0.0415,
+  "radial_extent_m": 0.0525,
+  "radial_extent_is_measured_chamber_radius": false,
+  "grid": [
+    300,
+    800
+  ],
+  "dr_m": 0.000175,
+  "old_dr_m": 0.00017500000000000003,
+  "dz_m": 0.0007599999999999999,
+  "radial_absorber_start_m": 0.050749999999999997,
+  "radial_absorber_thickness_m": 0.00175,
+  "source_3sigma_clearance_to_absorber_m": 0.009249999999999996,
+  "complex_unknowns": 720000,
+  "independent_unknowns_m1": 719200,
+  "source_centroid_m_manual_check": 0.039999999999999994,
+  "source_peak_r_m_manual_check": 0.0399875,
+  "source_norm_fraction_inside_plasma_manual_check": 0.0,
+  "background_diagnostic_initial_check": {
+    "full_relative_max": 0.5007101096072343,
+    "plasma_relative_max_displayed": 1.866e-05
+  },
+  "tests_passed": 91,
+  "full_RF_run_completed": true,
+  "physical_validation_established": false,
+  "remaining_geometry_assumptions": {
+    "coil_radius_m": 0.04,
+    "coil_radius_confirmed": false,
+    "source_and_configured_coil_sheet_overlap": true,
+    "source_type": "helical",
+    "full_turn_source_retained_for_radius_control": true,
+    "antenna_z_m": [
+      0.15,
+      0.25
+    ],
+    "antenna_axial_position_confirmed": false,
+    "RF_conducting_hardware_explicit": false,
+    "tube_wall_material_supplied": false
+  },
+  "config_sha256": "b7a9aaba2ce202c05f28a67248acc764226858f0020518bc4be6776ba4ee896e",
+  "RF_report": "validation_examples/antenna80mm_rf.json"
+}

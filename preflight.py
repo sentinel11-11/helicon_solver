@@ -171,6 +171,19 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             raise ValueError("PLM-M magnet cross-section side must be 0.018 m")
         if len(sections) != 2:
             raise ValueError("PLM-M solenoid must be configured as two sections")
+        coil_radius = float(magnetic.get("solenoid", {}).get("radius_m", 0.04))
+        from magnetic_system import _section_geometry
+        edges = np.linspace(0.0, length, 3)
+        intersects_axially = any(
+            max(float(ant["z_position"]), start) < min(float(ant["z_position"]) + antenna_length, end)
+            for start, end in (_section_geometry(section, edges[i], edges[i+1])
+                               for i, section in enumerate(sections))
+        )
+        if intersects_axially and abs(radius - coil_radius) <= 3 * width:
+            warnings.append(
+                f"RF source radius {radius:g} m overlaps the configured idealized solenoid sheet "
+                f"at {coil_radius:g} m over the antenna's z interval; verify coil radius and antenna "
+                "placement. Magnetic hardware is not represented as an RF conductor")
         warnings.append("The PLM-M field model uses the supplied 8 x (0.608 m, 0.018 m square) magnet dimensions")
         warnings.append("The 2-D FDFD run uses the axisymmetric average of the discrete 3-D cusp field")
         if magnetic.get("geometry_status", "provisional") != "measured":
