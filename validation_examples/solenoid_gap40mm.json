@@ -1,0 +1,54 @@
+{
+  "scope": "solenoid only, uniform winding density; no magnets, no RF solve, no experimental calibration",
+  "gauss64_vs_gauss128_relative_max_vector_change": 1.6324802988786145e-06,
+  "gauss64_axis_error_vs_analytic_finite_solenoid": 5.7041850656806886e-15,
+  "original_config": "config_gap40mm_10MHz_200x800.yaml",
+  "physical_mode_validated": false,
+  "user_supplied_gap_m": 0.04,
+  "outer_span_m": 0.608,
+  "outer_span_status": "provisional, retained from previous config; not confirmed coil measurement",
+  "coil_radius_m": 0.04,
+  "coil_radius_status": "provisional, retained from previous config",
+  "section_intervals_m": [
+    [
+      0,
+      0.284
+    ],
+    [
+      0.324,
+      0.608
+    ]
+  ],
+  "section_lengths_m": [
+    0.284,
+    0.284
+  ],
+  "section_lengths_status": "assumed symmetric inside provisional outer span",
+  "normalization": "each configuration separately normalized to +0.03 T central-axis mean on [0.152,0.456] m; no absolute current calibration",
+  "connecting_conductor": "not represented in axisymmetric winding model",
+  "RF_field_solve_repeated": false,
+  "profiles": [
+    {
+      "r_m": 0.0,
+      "gap_center_Bz_T": 0.018969168837307347,
+      "mean_section_midpoint_Bz_T": 0.033891132124026044,
+      "gap_center_to_section_midpoint_ratio": 0.5597089164176889,
+      "relative_decrease": 0.44029108358231106
+    },
+    {
+      "r_m": 0.017,
+      "gap_center_Bz_T": 0.017520750363951242,
+      "mean_section_midpoint_Bz_T": 0.033910620432195254,
+      "gap_center_to_section_midpoint_ratio": 0.5166744264966847,
+      "relative_decrease": 0.4833255735033153
+    },
+    {
+      "r_m": 0.025,
+      "gap_center_Bz_T": 0.015600362409429889,
+      "mean_section_midpoint_Bz_T": 0.03393247751051644,
+      "gap_center_to_section_midpoint_ratio": 0.45974722607846674,
+      "relative_decrease": 0.5402527739215333
+    }
+  ],
+  "config_sha256": "a7a124ead3ddac4339db7b65d667f48c6877f53ec02eb69d24535058d474e083"
+}
