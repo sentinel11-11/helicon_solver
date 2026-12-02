@@ -6,7 +6,7 @@
   "physical_mode_validated": false,
   "user_supplied_gap_m": 0.04,
   "outer_span_m": 0.608,
-  "outer_span_status": "provisional, retained from previous config; not confirmed coil measurement",
+  "outer_span_status": "approximately confirmed by user: 284 + 40 + 284 mm",
   "coil_radius_m": 0.04,
   "coil_radius_status": "provisional, retained from previous config",
   "section_intervals_m": [
@@ -23,10 +23,10 @@
     0.284,
     0.284
   ],
-  "section_lengths_status": "assumed symmetric inside provisional outer span",
+  "section_lengths_status": "approximately 284 mm each, supplied by user from CAD",
   "normalization": "each configuration separately normalized to +0.03 T central-axis mean on [0.152,0.456] m; no absolute current calibration",
   "connecting_conductor": "not represented in axisymmetric winding model",
-  "RF_field_solve_repeated": false,
+  "RF_field_solve_repeated": true,
   "profiles": [
     {
       "r_m": 0.0,
@@ -50,5 +50,6 @@
       "relative_decrease": 0.5402527739215333
     }
   ],
-  "config_sha256": "a7a124ead3ddac4339db7b65d667f48c6877f53ec02eb69d24535058d474e083"
+  "config_sha256": "200bc03545733e15462b1a888445eef5d50bd1a00cc48cd9877cc838d94b7414",
+  "RF_report": "validation_examples/solenoid_gap40mm_rf.json"
 }

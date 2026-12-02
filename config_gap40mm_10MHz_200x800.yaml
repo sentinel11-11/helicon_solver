@@ -1,6 +1,5 @@
-# Central winding gap ~40 mm, supplied by the user from the CAD model.
-# PROVISIONAL: retain the old 608 mm outer winding span and assume symmetry.
-# Wound lengths are therefore 284 mm per section; they are NOT CAD measurements.
+# Approximate dimensions supplied by the user from the CAD model:
+# two 284 mm wound sections separated by a 40 mm gap, outer span 608 mm.
 # Coil radius 40 mm, equal ampere-turns and absolute B normalization are unchanged
 # and remain provisional. The 608 mm magnet length is a separate parameter.
 # The localized connecting conductor is not represented by this axisymmetric model.
