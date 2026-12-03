@@ -298,6 +298,7 @@ def main(
                 print(f"[resume] stored case not reusable: {exc}", flush=True)
 
         started = perf_counter()
+        field_stage = None
         try:
             config = yaml.safe_load(yaml.safe_dump(base))
             config["wave"]["frequency"] = frequency
@@ -321,7 +322,31 @@ def main(
             if save_fields_enabled:
                 save_fields(solver, case_dir)
             solver.compute_wave_structure()
-            save_wave_analysis(solver, case_dir)
+            wave_report = save_wave_analysis(solver, case_dir)
+            field_stage = {
+                "fingerprint": fingerprint, "status": "field_solved",
+                "numerical_field_converged": bool(solver.converged),
+                "field_archive_saved": save_fields_enabled,
+                "relative_linear_residual": float(solver.relative_residual),
+                "physical_absorbed_power_W": power_budget["physical"]["absorbed_power_W"],
+                "surface_power_balance_defect": power_budget["physical"]["relative_balance_defect"],
+                "phase_fit_reliable": wave_report["accepted"],
+                "wave_fit_purity": wave_report["purity"],
+                "physical_validation_established": False,
+            }
+            _atomic_json(case_dir / "field_result.json", field_stage)
+            if plots:
+                diag = Diagnostics(solver, str(case_dir), base["output"].get("dpi", 160))
+                diag.plot_field_map()
+                diag.plot_radial_profiles()
+                diag.plot_magnetic_field_map()
+                diag.plot_magnetic_profiles()
+                diag.plot_wave_structure()
+                diag.plot_wave_analysis_diagnostics()
+                if base["output"].get("scan_extra_plots", True):
+                    diag.plot_absorbed_power()
+                    diag.plot_poynting()
+                    diag.plot_power_budget()
             candidate_modes = solver.compute_dispersion_modes()
             _atomic_json(case_dir / "radial_solver.json", solver.dispersion_diagnostics)
             k_theory = configured_theoretical_kz(
@@ -354,19 +379,8 @@ def main(
             if solver.double_layer is not None:
                 solver.double_layer.export(case_dir / "prescribed_double_layer.csv")
             if plots:
-                diag = Diagnostics(solver, str(case_dir), base["output"].get("dpi", 160))
-                diag.plot_field_map()
-                diag.plot_radial_profiles()
-                diag.plot_magnetic_field_map()
-                diag.plot_magnetic_profiles()
-                diag.plot_wave_structure()
-                diag.plot_wave_analysis_diagnostics()
                 diag.plot_eigenmode_profile(selected)
                 diag.compare_with_theory(selected)
-                if base["output"].get("scan_extra_plots", True):
-                    diag.plot_absorbed_power()
-                    diag.plot_poynting()
-                    diag.plot_power_budget()
             elapsed = perf_counter() - started
             row = _result_row(solver, selected, frequency, mode, elapsed)
             previous[mode] = (selected, frequency)
@@ -384,11 +398,19 @@ def main(
             row = {"frequency_Hz": frequency, "frequency_MHz": frequency / 1e6,
                    "m_mode": mode, "elapsed_s": round(elapsed, 3),
                    "status": f"error: {type(exc).__name__}: {exc}"}
+            if field_stage is not None:
+                row.update({key: value for key, value in field_stage.items()
+                            if key not in ("fingerprint", "status")})
+                row["field_stage_completed"] = True
             _atomic_json(case_dir / "failure.json", {
                 "created_utc": datetime.now(timezone.utc).isoformat(), "fingerprint": fingerprint,
                 "error_type": type(exc).__name__, "message": str(exc),
+                "field_stage_completed": field_stage is not None,
             })
             print(f"[ERROR] {tag}: {type(exc).__name__}: {exc}", flush=True)
+            if field_stage is not None:
+                print(f"[field retained] {tag}: field_result.json and field diagnostics were saved; "
+                      "the overall dispersion calculation is incomplete", flush=True)
         rows.append(row)
         _atomic_csv(output / "dispersion_scan.csv", rows)
         if fail_fast and row["status"] != "ok":
@@ -397,12 +419,14 @@ def main(
     if plots:
         _plot_summary(rows, azimuthal_modes, output / "dispersion_scan.png", int(base["output"].get("dpi", 160)))
     success = sum(row["status"] == "ok" for row in rows)
+    field_success = sum(bool(row.get("numerical_field_converged", row["status"] == "ok")) for row in rows)
     _atomic_json(output / "scan_manifest.json", {
         "source_config": path.name,
         "fingerprint": fingerprint,
         "ended_utc": datetime.now(timezone.utc).isoformat(),
         "total_cases": len(rows),
         "successful_cases": success,
+        "field_solved_cases": field_success,
         "failed_cases": len(rows) - success,
         "field_archives_enabled": save_fields_enabled,
         "grid": list(report.grid),

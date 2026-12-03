@@ -1,4 +1,5 @@
 from pathlib import Path
+import json
 
 import pytest
 import yaml
@@ -78,6 +79,35 @@ def test_scan_failure_recorded_before_exit(tmp_path, monkeypatch):
     root = tmp_path / "results"
     assert (root / "dispersion_scan.csv").is_file()
     assert (root / "f9.8MHz_m0" / "failure.json").is_file()
+
+
+def test_radial_failure_keeps_field_diagnostics_without_accepting_dispersion(tmp_path, monkeypatch):
+    path = _test_config(tmp_path)
+    cfg = load_config(path)
+    cfg["output"].update(dpi=35, scan_extra_plots=True)
+    path.write_text(yaml.safe_dump(cfg), encoding="utf8")
+
+    def rejected(self):
+        raise RuntimeError("No radial eigenmode passed the configured grid-resolution criterion")
+
+    monkeypatch.setattr("run_all.HeliconSolver.compute_dispersion_modes", rejected)
+    rows = run_scan(str(path), plots=True)
+    case = tmp_path / "results" / "f9.8MHz_m0"
+    assert rows[0]["status"].startswith("error:")
+    assert rows[0]["field_stage_completed"]
+    assert rows[0]["numerical_field_converged"]
+    assert rows[0]["relative_linear_residual"] < 1e-6
+    assert rows[0]["physical_validation_established"] is False
+    assert json.loads((case / "failure.json").read_text())["field_stage_completed"]
+    assert json.loads((case / "field_result.json").read_text())["status"] == "field_solved"
+    manifest = json.loads((case.parent / "scan_manifest.json").read_text())
+    assert manifest["field_solved_cases"] == 1
+    assert manifest["successful_cases"] == 0
+    for name in ("fields.npz", "field_map_vector.png", "magnetic_field_map.png",
+                 "radial_profiles.png", "absorbed_power.png", "poynting.png", "power_budget.png"):
+        assert (case / name).is_file()
+    assert not (case / "selected_mode.npz").exists()
+    assert not (case / "result.json").exists()
 
 
 def test_preflight_reports_only_cli_selected_cases(tmp_path, capsys):
