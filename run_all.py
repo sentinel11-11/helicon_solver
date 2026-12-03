@@ -347,8 +347,11 @@ def main(
                     diag.plot_absorbed_power()
                     diag.plot_poynting()
                     diag.plot_power_budget()
-            candidate_modes = solver.compute_dispersion_modes()
-            _atomic_json(case_dir / "radial_solver.json", solver.dispersion_diagnostics)
+            try:
+                candidate_modes = solver.compute_dispersion_modes()
+            finally:
+                if hasattr(solver, "dispersion_diagnostics"):
+                    _atomic_json(case_dir / "radial_solver.json", solver.dispersion_diagnostics)
             k_theory = configured_theoretical_kz(
                 solver.omega,
                 solver.dispersion_reference_n_e,

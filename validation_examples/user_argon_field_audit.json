@@ -1,0 +1,63 @@
+{
+  "archive_consistency": {
+    "physical_validation_established": false,
+    "linear_residual_recomputed": false,
+    "source_power_recomputed": false,
+    "meaning": "archive consistency checks; not an independent Maxwell or mesh-convergence benchmark",
+    "physical_absorbed_power_reintegrated_W": 3.7311136673772304e-08,
+    "negative_absorption_fraction": 0.0,
+    "nonnegative_absorption_passed": true,
+    "absorption_matches_energy_budget": true,
+    "absorption_reintegration_relative_difference": 0.0,
+    "archived_boundary_passivity_passed": true,
+    "archived_surface_balance_defect": 0.009724742801295623
+  },
+  "provenance": {
+    "archive_metadata_verified": true,
+    "full_configuration_verified": true,
+    "metadata_checked_fields": [
+      "frequency_Hz",
+      "m",
+      "grid",
+      "boundary",
+      "axis_regularization"
+    ],
+    "source_fingerprint": "c7d9b0ea4b8c7d7e89a23e9cde803de8084ba072450ff34084e9e030bb05ba8b",
+    "archive_sha256": "f93daec67d9921813521cdc831d760c26c73013ccd825e3bad438eae950dc3c4",
+    "case_config_sha256": "f05f6afd87d5433accbc5cf58fea44a85f69a167f6f7cf28c43b71445acef981"
+  },
+  "physical_validation_established": false,
+  "absorption_peak_W_m3": 0.012491247610483133,
+  "peak_r_m": 0.0249375,
+  "peak_z_m": 0.22533999999999998,
+  "peak_cell_absorption_fraction": 0.006976727489364565,
+  "radial_edge_absorption_fraction": {
+    "1": 0.2624785530136249,
+    "2": 0.32659218245701455,
+    "4": 0.44073432252934874,
+    "8": 0.5513996490102046
+  },
+  "electric_field_L2": {
+    "meaning": "Integral |E|^2 dV, not dispersive plasma energy",
+    "plasma": 0.00020665455480688903,
+    "outside_plasma": 0.039546712769838746
+  },
+  "potential_projection": {
+    "computed": true,
+    "scope": "non-absorbing rectangular subdomain",
+    "meaning": "Geometric r-weighted L2 projection onto a discrete scalar gradient; not an electromagnetic energy or absorbed-power fraction",
+    "gradient_norm_fraction": 0.9930334176354318,
+    "remainder_norm_fraction": 0.006966582364537755,
+    "relative_normal_equation_residual": 1.0211546363484372e-13,
+    "norm_partition_defect": 3.0385547095355964e-14
+  },
+  "plasma_potential_projection": {
+    "computed": true,
+    "scope": "plasma interior within the non-absorbing axial interval",
+    "meaning": "Geometric r-weighted L2 projection onto a discrete scalar gradient; not an electromagnetic energy or absorbed-power fraction",
+    "gradient_norm_fraction": 0.26138853098655984,
+    "remainder_norm_fraction": 0.7386114690134403,
+    "relative_normal_equation_residual": 1.2924315412329597e-15,
+    "norm_partition_defect": 2.2986175500689044e-16
+  }
+}

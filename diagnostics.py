@@ -250,6 +250,21 @@ class Diagnostics:
         self._mark_axial_regions(ax)
         fig.colorbar(im, ax=ax, label=r"W/m$^3$")
         self._save(fig, "absorbed_power.png")
+        positive = P[np.isfinite(P) & (P > 0)]
+        if positive.size:
+            peak = float(np.max(positive))
+            floor = max(float(np.min(positive)), peak*1e-6)
+            if floor < peak:
+                fig, ax = plt.subplots(figsize=(10,6))
+                values = np.ma.masked_where(~np.isfinite(P) | (P <= 0), P)
+                im = ax.pcolormesh(s.z*100,s.r*100,values,shading="auto",cmap="hot",
+                                   norm=LogNorm(vmin=floor,vmax=peak))
+                ax.set(xlabel="z, cm",ylabel="r, cm",
+                       title="Absorbed power density, logarithmic scale (up to 6 decades)")
+                ax.axhline(s.r0*100,color="cyan",ls="--",lw=.8)
+                self._mark_axial_regions(ax)
+                fig.colorbar(im,ax=ax,label=r"W/m$^3$")
+                self._save(fig,"absorbed_power_log.png")
 
     def plot_poynting(self):
         s = self.solver

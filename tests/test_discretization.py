@@ -2,6 +2,7 @@ from pathlib import Path
 
 import numpy as np
 import yaml
+import pytest
 
 from discretization import derivative_pair, forward_difference, radial_grid_oscillation
 from preflight import validate_project_config
@@ -32,6 +33,37 @@ def test_checkerboard_roughness_indicator():
     bad = radial_grid_oscillation((alternating, alternating * 1j), 5)
     assert good < 0.05
     assert bad > 0.5
+
+
+@pytest.mark.parametrize("order", [1,2])
+def test_biased_derivative_retains_adjoint_pair_and_detects_checkerboard(order):
+    n,h=35,.01
+    plus,minus=derivative_pair(n,h,np.ones(n),order=order)
+    assert np.linalg.norm((minus+plus.T).toarray()) < 1e-12
+    assert np.linalg.norm(plus@((-1.)**np.arange(n))) > 1e3
+    x=(np.arange(n)+.5)*h
+    if order==2:
+        np.testing.assert_allclose((plus@(x*x))[:-2],2*x[:-2],atol=1e-12)
+
+
+def test_absorber_only_field_is_not_a_smooth_physical_mode():
+    y=np.zeros(40,complex);y[-3:]=1.
+    assert np.isinf(radial_grid_oscillation((y,y,y),5))
+
+
+def test_eigen_grid_refinement_does_not_smear_density_beyond_plasma_edge():
+    from plasma import density_profile
+    cfg=yaml.safe_load((Path(__file__).resolve().parents[1]/'config_test.yaml').read_text())
+    cfg['grid'].update(Nr=20,Nz=30,pml_r=2,pml_z=3)
+    cfg['plasma']['profile']='parabolic'
+    cfg['plasma']['density_axial']={'model':'uniform'}
+    cfg['plasma']['magnetic_field']={'model':'uniform'}
+    solver=HeliconSolver(cfg,build_operator=False)
+    r=(np.arange(75)+.5)*solver.r_extent/75
+    fine=solver._background_on_radial_grid(r)
+    expected=density_profile(r,solver.r0,float(cfg['plasma']['n_e_peak']),'parabolic')
+    np.testing.assert_allclose(fine.n_e[:,10],expected,rtol=1e-13,atol=0)
+    assert np.all(fine.n_e[r>=solver.r0]==0)
 
 
 def test_m_sign_and_release_configuration():

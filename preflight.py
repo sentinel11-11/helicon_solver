@@ -31,6 +31,9 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
     g = config["grid"]
     w = config["wave"]
     s = config["solver"]
+    for key in ("radial_derivative_order", "axial_derivative_order"):
+        if s.get(key, 1) not in (1, 2):
+            raise ValueError(f"solver.{key} must be 1 or 2")
     axis_method = str(s.get("axis_regularization", "legacy"))
     if s.get("radial_pencil_scaling", "equilibrated") not in ("none", "equilibrated"):
         raise ValueError("solver.radial_pencil_scaling must be none or equilibrated")
@@ -98,6 +101,14 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             if feed_length <= 0 or float(ant["z_position"]) - feed_length < 0:
                 raise ValueError("Antenna feed leads must remain inside the axial domain")
     antenna_type = str(ant.get("type", "helical")).lower()
+    if antenna_type == "closed_half_helix_two_arm":
+        if any(int(m)%2==0 for m in modes):
+            raise ValueError("Closed half-helix control supports nonzero odd azimuthal modes only")
+        if not np.isclose(float(ant.get('turns',.5)),.5) or ant.get('feed_leads') or ant.get('enforce_current_continuity',False):
+            raise ValueError("Closed half-helix control requires turns=0.5 and no separate feed/projection")
+        smooth=float(ant.get('end_smoothing_m',.006))
+        if not np.isfinite(smooth) or not 0<smooth<antenna_length/2:
+            raise ValueError("Invalid closed half-helix end smoothing")
     if antenna_type in {"right_half_helix_two_arm", "two_arm_half_helix"}:
         if int(ant.get("arm_count", 2)) != 2:
             raise ValueError("Two-arm half-helix source requires antenna.arm_count=2")
