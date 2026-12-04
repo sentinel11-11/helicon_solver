@@ -159,18 +159,27 @@ class Background:
         divergence = self.axisymmetric_divergence_b()
         dr = float(np.mean(np.diff(self.r))) if len(self.r) > 1 else 1.0
         dz = float(np.mean(np.diff(self.z))) if len(self.z) > 1 else 1.0
-        field_scale = max(
-            float(np.max(np.abs(self.B_r))) / max(dr, 1e-30),
-            float(np.max(np.abs(self.B_z))) / max(dz, 1e-30),
-            1e-30,
-        )
-        maximum = float(np.max(np.abs(divergence)))
-        rms = float(np.sqrt(np.mean(np.abs(divergence) ** 2)))
-        return {
-            "max_abs_T_m": maximum,
-            "rms_T_m": rms,
-            "relative_max": maximum / field_scale,
-            "relative_rms": rms / field_scale,
-            "grid_dr_m": dr,
-            "grid_dz_m": dz,
-        }
+
+        def summarize(mask):
+            field_scale = max(
+                float(np.max(np.abs(self.B_r[mask]))) / max(dr, 1e-30),
+                float(np.max(np.abs(self.B_z[mask]))) / max(dz, 1e-30),
+                1e-30,
+            )
+            values = divergence[mask]
+            maximum = float(np.max(np.abs(values)))
+            rms = float(np.sqrt(np.mean(np.abs(values) ** 2)))
+            return {"max_abs_T_m": maximum, "rms_T_m": rms,
+                    "relative_max": maximum / field_scale,
+                    "relative_rms": rms / field_scale,
+                    "grid_dr_m": dr, "grid_dz_m": dz}
+
+        # Preserve the full-grid diagnostic. A wider RF vacuum domain can pass
+        # through idealized static current sheets; report the plasma separately
+        # with its own normalization rather than hiding or diluting either error.
+        result = summarize(np.ones(self.R.shape, dtype=bool))
+        plasma = self.R < self.radius
+        if np.any(plasma):
+            result["plasma"] = summarize(plasma)
+            result["plasma"]["scope"] = "r < plasma.radius, physical axial domain"
+        return result

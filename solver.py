@@ -198,14 +198,22 @@ class HeliconSolver:
             f"[magnetic] div(B) relative max={div_report['relative_max']:.3e}, "
             f"rms={div_report['relative_rms']:.3e}"
         )
+        plasma_div = div_report.get("plasma", div_report)
+        if "plasma" in div_report:
+            print(f"[magnetic plasma] div(B) relative max={plasma_div['relative_max']:.3e}, "
+                  f"rms={plasma_div['relative_rms']:.3e}; r < {self.r0:g} m")
         div_check = self.cfg["plasma"].get("magnetic_field", {}).get("divergence_check", {})
         if div_check.get("enabled", True):
             threshold = float(div_check.get("relative_warn", 0.05))
-            if div_report["relative_max"] > threshold:
+            if plasma_div["relative_max"] > threshold:
                 print(
-                    f"[magnetic warning] div(B) exceeds relative threshold {threshold:.3e}; "
+                    f"[magnetic warning] Plasma-domain div(B) exceeds relative threshold {threshold:.3e}; "
                     "refine the cylindrical grid before interpreting field gradients"
                 )
+            elif div_report["relative_max"] > threshold:
+                print("[magnetic note] Full-grid divergence exceeds the threshold outside the plasma; "
+                      "the expanded domain may intersect idealized magnetic hardware. "
+                      "The outside-plasma background is not validated by the plasma-domain check")
         self.n_e_r = np.mean(self.background.n_e, axis=1)
         self.S2, self.D2, self.P2 = _stix_arrays(
             self.background.n_e, np.hypot(self.background.B_r, self.background.B_z),
@@ -242,6 +250,8 @@ class HeliconSolver:
             self.r, self.dr, self.dz,
             np.ones(self.Nr) if real_curl else self.sr,
             np.ones(self.Nz) if real_curl else self.sz, m,
+            radial_order=int(self.cfg["solver"].get("radial_derivative_order",1)),
+            axial_order=int(self.cfg["solver"].get("axial_derivative_order",1)),
         )
         if tensor_pml:
             epsilon_factors, mu_inverse = self.pml.tensor_factors(self.r)
@@ -375,6 +385,17 @@ class HeliconSolver:
                 "Antenna radial profile overlaps the radial PML; reduce radius_factor "
                 "or radial_width_cells, or increase the domain radius."
             )
+        if antenna_type == "closed_half_helix_two_arm":
+            from antenna_sources import closed_half_helix
+            if not np.isclose(turns,.5) or ant.get("feed_leads") or ant.get("enforce_current_continuity",False):
+                raise ValueError("Closed half-helix control requires turns=0.5 and no separate feed/projection")
+            fields,self.source_discrete_charge_defect=closed_half_helix(
+                self.r,self.z,r_ant,width,z0,length,J0,m,
+                'right' if handedness_sign>0 else 'left',float(ant.get('end_smoothing_m',.006)),
+                int(self.cfg['solver'].get('axial_derivative_order',1)))
+            for value in fields:
+                value[self.r>=pml_start]=0
+            return np.concatenate([value.ravel() for value in fields])
         radial[self.r >= pml_start] = 0.0
 
        
@@ -444,6 +465,8 @@ class HeliconSolver:
         self.source_current = J
         self.source_divergence = self.source_divergence_quality(J)
         print(f"[source] normalized div(J)={self.source_divergence:.3e}")
+        if hasattr(self,'source_discrete_charge_defect'):
+            print(f"[closed-loop source] compatible charge defect={self.source_discrete_charge_defect:.3e}")
         b = -1j * self.omega * mu_0 * J
         if self.pec_rows.size:
             b[self.pec_rows] = 0.0
@@ -523,7 +546,12 @@ class HeliconSolver:
         self.kz_z = result.z
         self.kz_phase = result.phase
         self.kz_phase_slope = result.phase_slope
-        self.kz_phase_fit = result.phase_slope * (result.z - np.mean(result.z)) + np.mean(result.phase)
+        self.kz_phase_fit = result.phase_fit
+        self.wave_result = result
+        self.kz_wave_diagnostics = result.diagnostics
+        self.kz_local_phase = result.local_kz
+        self.kz_local_phase_low = result.local_kz_low
+        self.kz_local_phase_high = result.local_kz_high
         self.kz_component = result.component
         self.kz_radial_index = result.radial_index
         self.kz_fit_quality = result.quality
@@ -549,9 +577,18 @@ class HeliconSolver:
             print(
                 f"[field-fit] rejected: {result.reason}; "
                 f"purity={result.purity:.3f}, cycles={result.cycles:.2f}, "
-                f"spread={result.spread/100:.4f} 1/cm"
+                f"spread={result.spread/100:.4f} 1/cm; "
+                f"rank-one ceiling={result.diagnostics['rank_one_ceiling']:.3f}"
             )
         return result.kz, self.kz_alpha
+
+    def _background_on_radial_grid(self, r):
+        if len(r) == len(self.r) and np.allclose(r,self.r,rtol=0,atol=1e-14):
+            return self.background
+        # Interpolating cell-centered density through the plasma/vacuum edge
+        # creates nonzero density outside the physical radius. Re-evaluate the
+        # configured equilibrium (including materials and maps) on this grid.
+        return Background(self.cfg,np.asarray(r,float),self.z)
 
     def compute_dispersion_modes(self):
         """Solve the radial quadratic eigenvalue problem for complex k_z.
@@ -579,7 +616,8 @@ class HeliconSolver:
 
         formulation = str(self.cfg.get("boundary", {}).get("pml_formulation", "legacy_stretched"))
         tensor_pml = formulation == "tensor"
-        C0_plus, C0_minus, C1 = radial_curl_polynomial(r, dr, sr if formulation == "legacy_stretched" else np.ones(Nr), m)
+        C0_plus, C0_minus, C1 = radial_curl_polynomial(r, dr, sr if formulation == "legacy_stretched" else np.ones(Nr), m,
+            radial_order=int(self.cfg["solver"].get("radial_derivative_order",1)))
         radial_pml = PML(Nr, 3, pml_r, 0, float(grid["pml_sigma_max"]), dr, self.dz)
         if tensor_pml:
             eps_factors, mu_inverse = radial_pml.tensor_factors(r)
@@ -591,19 +629,19 @@ class HeliconSolver:
         Mu_inverse = sparse.diags(np.concatenate(mu_inverse), format="csr")
         z_ref = float(self.cfg.get("solver", {}).get("dispersion_z_m", self.L / 2))
         jr = int(np.argmin(np.abs(self.z - z_ref)))
-        n_profile = np.interp(r, self.r, self.background.n_e[:, jr])
-        br_profile = np.interp(r, self.r, self.background.B_r[:, jr])
-        bz_profile = np.interp(r, self.r, self.background.B_z[:, jr])
-        nue_profile = np.interp(r, self.r, self.background.nu_e[:, jr])
-        nui_profile = np.interp(r, self.r, self.background.nu_i[:, jr])
+        radial_background = self._background_on_radial_grid(r)
+        n_profile = radial_background.n_e[:, jr]
+        br_profile = radial_background.B_r[:, jr]
+        bz_profile = radial_background.B_z[:, jr]
+        nue_profile = radial_background.nu_e[:, jr]
+        nui_profile = radial_background.nu_i[:, jr]
+        self.dispersion_background_Nr = len(radial_background.r)
         S, D, P = _stix_arrays(n_profile, np.hypot(br_profile, bz_profile), self.omega, p,
                                nue_profile, nui_profile)
         physical = _dielectric_components(S, D, P, br_profile, bz_profile)
-        if np.any(self.background.material_mask):
-            local_er = np.interp(r, self.r, self.background.relative_permittivity[:, jr].real)
-            local_loss = np.interp(r, self.r, self.background.relative_permittivity[:, jr].imag)
-            material = (np.interp(r, self.r, self.background.material_mask[:, jr].astype(float)) > 0.5)
-            material_epsilon = local_er + 1j * local_loss
+        material = radial_background.material_mask[:, jr]
+        if np.any(material):
+            material_epsilon = radial_background.relative_permittivity[:, jr]
             physical = tuple(tuple(np.where(material, material_epsilon if i == j else 0.0, physical[i][j])
                             for j in range(3)) for i in range(3))
         loss = float(self.cfg["solver"].get("artificial_loss", 0.0))
@@ -665,43 +703,73 @@ class HeliconSolver:
             raise ValueError("solver.kz_r_max_multiplier must be greater than 1")
         k_max = max(k_max_multiplier * k_ref, 100.0)
         selected = []
+        spectrum = []
+        damped = []
         for idx, kval in enumerate(vals):
             if not (np.isfinite(kval.real) and np.isfinite(kval.imag)):
                 continue
-            if kval.real <= k_min or kval.real >= k_max or kval.imag > 1e-6:
+            # Audit decaying roots of both phase signs, including low-k and
+            # strongly damped roots excluded from the propagating-mode pool.
+            if abs(kval.real) < 1e-8 or abs(kval.real) >= k_max or kval.imag > 1e-6:
                 continue
-            damping_ratio = abs(kval.imag) / max(abs(kval.real), 1.0)
-          
-            if damping_ratio > 0.5:
-                continue
-            if any(abs(kval - existing["kz"]) < max(1e-2, 1e-3 * abs(kval)) for existing in selected):
-                continue
-
             e = np.asarray(vecs[:, idx], dtype=complex)
             qep_residual = polynomial_residual(A0, A1, A2, kval, e)
-            if not np.isfinite(qep_residual) or qep_residual > float(self.cfg.get("solver", {}).get("eigenmode_max_qep_residual", 1e-7)):
-                continue
+            qep_ok = np.isfinite(qep_residual) and qep_residual <= float(self.cfg.get("solver", {}).get("eigenmode_max_qep_residual", 1e-7))
             if axis_q is not None:
                 e = axis_q@e
-            oscillation = radial_grid_oscillation((e[:Nr], e[Nr:2 * Nr], e[2 * Nr:]), pml_r)
-            resolved = oscillation <= float(self.cfg.get("solver", {}).get("max_radial_grid_oscillation", 0.22))
             norm = float(np.max(np.abs(e)))
             if not np.isfinite(norm) or norm == 0:
                 continue
-            e = e / norm
-            selected.append({
-                "kz": complex(kval),
-                "attenuation_m_inv": float(max(-kval.imag, 0.0)),
-                "Er": e[:Nr].copy(), "Ephi": e[Nr:2 * Nr].copy(), "Ez": e[2 * Nr:].copy(),
-                "r": r.copy(), "radial_grid_N": Nr,
-                "damping_ratio": float(damping_ratio),
-                "radial_grid_oscillation": oscillation,
-                "radial_grid_resolved": bool(resolved),
-                "qep_relative_residual": qep_residual,
-                "pml_formulation": formulation,
+            e = e/norm
+            physical_end = Nr-pml_r if pml_r else Nr
+            norm_r = r * (abs(e[:Nr])**2 + abs(e[Nr:2*Nr])**2 + abs(e[2*Nr:])**2)
+            participation = float(np.sum(norm_r[:physical_end])/max(np.sum(norm_r),1e-300))
+            oscillation = radial_grid_oscillation((e[:Nr], e[Nr:2*Nr], e[2*Nr:]), pml_r)
+            resolved = np.isfinite(oscillation) and oscillation <= float(self.cfg.get("solver", {}).get("max_radial_grid_oscillation", 0.22)) and participation > 1e-8
+            damping_ratio = abs(kval.imag)/max(abs(kval.real),1.0)
+            bounds_ok = k_min < kval.real < k_max
+            damping_ok = damping_ratio <= 0.5
+            spectrum.append({"kz_real_rad_m": float(kval.real), "kz_imag_rad_m": float(kval.imag),
+                "qep_residual": float(qep_residual) if np.isfinite(qep_residual) else None,
+                "roughness": float(oscillation) if np.isfinite(oscillation) else None,
+                "outside_absorber_field_norm_fraction": participation,
+                "passes_qep": bool(qep_ok), "passes_mesh_screen": bool(resolved),
+                "passes_propagating_k_bounds": bool(bounds_ok), "passes_damping_cut": bool(damping_ok),
+                "attenuation_to_phase_ratio": float(abs(kval.imag)/abs(kval.real))})
+            if not qep_ok or participation <= 1e-8 or not np.isfinite(oscillation):
+                continue
+            mode = {
+                "kz": complex(kval), "attenuation_m_inv": float(max(-kval.imag,0.0)),
+                "Er": e[:Nr].copy(), "Ephi": e[Nr:2*Nr].copy(), "Ez": e[2*Nr:].copy(),
+                "r": r.copy(), "radial_grid_N": Nr, "damping_ratio": float(damping_ratio),
+                "radial_grid_oscillation": float(oscillation), "radial_grid_resolved": bool(resolved),
+                "outside_absorber_field_norm_fraction": participation,
+                "qep_relative_residual": float(qep_residual), "pml_formulation": formulation,
                 "axis_regularization": "coupled_m1" if axis_q is not None else "legacy",
-                "qep_residual_equation_space": "axis_constrained_Galerkin" if axis_q is not None else "full_collocated",
-            })
+                "qep_residual_equation_space": "axis_constrained_Galerkin" if axis_q is not None else "full_collocated"}
+            if resolved and not damping_ok and kval.real > 0:
+                damped.append(mode)
+            if not bounds_ok or not damping_ok:
+                continue
+            if any(abs(kval-existing["kz"]) < max(1e-2,1e-3*abs(kval)) for existing in selected):
+                continue
+            selected.append(mode)
+        self.resolved_damped_modes = sorted(damped, key=lambda mode: mode["attenuation_m_inv"])
+        self.dispersion_diagnostics.update(
+            radial_derivative_order=int(self.cfg["solver"].get("radial_derivative_order",1)),
+            background_radial_samples=self.dispersion_background_Nr,
+            background_evaluation="recomputed on eigenmode grid; physical plasma edge retained",
+            propagating_k_min_rad_m=float(k_min), propagating_k_max_rad_m=float(k_max),
+            max_propagating_damping_ratio=0.5,
+            resolved_strongly_damped_candidates=len(damped),
+            resolved_low_k_candidates=sum(row["passes_qep"] and row["passes_mesh_screen"] and 0 < row["kz_real_rad_m"] <= k_min for row in spectrum),
+            spectrum=spectrum,
+            accepted_candidates=len(selected),
+            mesh_screened_candidates=sum(mode["radial_grid_resolved"] for mode in selected))
+        self.dispersion_z_m = float(self.z[jr])
+        self.dispersion_grid_Nr = Nr
+        print(f"[radial-audit] resolved damped references={len(damped)}; "
+              "these are not accepted propagating dispersion points", flush=True)
         selected.sort(key=lambda mode: (mode["kz"].real, mode["kz"].imag))
         if not selected:
             raise RuntimeError(
@@ -833,7 +901,8 @@ def select_dispersion_mode(
         raise ValueError("modes must be a non-empty list")
     resolved = [mode for mode in modes if mode.get("radial_grid_resolved", False)]
     if require_resolved and not resolved:
-        raise RuntimeError("No radial eigenmode passed the configured grid-resolution criterion")
+        raise RuntimeError("No weakly damped radial eigenmode passed the configured grid-resolution criterion; "
+                           "inspect radial_solver.json for separate damping, k-bound and mesh checks")
     candidates = resolved if resolved else modes
     target = complex(k_reference)
     if previous_kz is not None:

@@ -36,6 +36,7 @@ def main(config_path, radial_grids=None, output=None, compare_unscaled=False):
     methods = ("none", "equilibrated") if compare_unscaled else ("equilibrated",)
     for method in methods:
         previous = None
+        previous_damped = None
         for nr in grids:
             cfg = copy.deepcopy(config)
             pml = int(round(base_pml*nr/base_nr))
@@ -45,7 +46,21 @@ def main(config_path, radial_grids=None, output=None, compare_unscaled=False):
             target.mkdir(parents=True, exist_ok=True)
             solver = HeliconSolver(cfg, build_operator=False)
             solver.run_fingerprint = _fingerprint(cfg)
-            modes = solver.compute_dispersion_modes()
+            try:
+                modes = solver.compute_dispersion_modes()
+            except RuntimeError:
+                if not getattr(solver, "dispersion_diagnostics", {}).get("spectrum"):
+                    raise
+                modes = []
+            (target/"radial_solver.json").write_text(json.dumps(solver.dispersion_diagnostics,indent=2,allow_nan=False),encoding="utf8")
+            damped = getattr(solver, "resolved_damped_modes", [])
+            if damped:
+                if previous_damped is None:
+                    reference = damped[0]
+                else:
+                    end=solver.r_extent*(1-pml/nr)
+                    reference=max(damped,key=lambda mode:_physical_overlap(previous_damped,mode,end))
+                _save_mode(target/"damped_reference_only.npz",reference)
             with (target/"radial_spectrum.csv").open("w", newline="", encoding="utf8") as stream:
                 writer = csv.writer(stream)
                 writer.writerow(["kz_real_rad_m", "kz_imag_rad_m", "qep_residual", "roughness", "mesh_screened"])
@@ -60,14 +75,30 @@ def main(config_path, radial_grids=None, output=None, compare_unscaled=False):
                       "m": int(cfg["wave"].get("m_mode", 0)),
                       "driven_grid": [solver.Nr, solver.Nz],
                       "local_z_m": solver.dispersion_z_m,
-                      "background_radial_samples": solver.Nr,
+                      "background_radial_samples": solver.dispersion_background_Nr,
+                      "background_evaluation": "recomputed on eigenmode grid; physical plasma edge retained",
                       "boundary": cfg.get("boundary", {}),
                       "runtime": {"system": platform.system(), "numpy": np.__version__, "scipy": scipy.__version__}}
+            if damped:
+                record["damped_reference_only"] = {
+                    "kz_real_rad_m":reference["kz"].real,"kz_imag_rad_m":reference["kz"].imag,
+                    "roughness":reference["radial_grid_oscillation"],
+                    "qep_residual":reference["qep_relative_residual"],
+                    "accepted_propagating_mode":False,
+                    "selection":"least attenuation initial seed, then maximum physical-region overlap",
+                }
+                if previous_damped is not None:
+                    end=solver.r_extent*(1-pml/nr)
+                    record["damped_reference_only"].update(
+                        relative_kz_change=float(abs(reference["kz"]-previous_damped["kz"])/abs(previous_damped["kz"])),
+                        overlap_previous_grid=_physical_overlap(previous_damped,reference,end))
+                previous_damped = reference
             if not screened:
-                record["status"] = "no_mesh_screened_mode"
+                record["status"] = "no_mesh_screened_propagating_mode"
                 reports.append(record)
                 (root/"radial_recheck.json").write_text(json.dumps(reports, indent=2, allow_nan=False), encoding="utf8")
-                print(f"[radial recheck] {method}, Nr={nr}: no mode passed mesh screen", flush=True)
+                print(f"[radial recheck] {method}, Nr={nr}: no propagating-pool mode passed mesh screen; "
+                      f"resolved damped references={len(damped)}", flush=True)
                 previous = None
                 continue
             theory = abs(configured_theoretical_kz(solver.omega, solver.dispersion_reference_n_e,

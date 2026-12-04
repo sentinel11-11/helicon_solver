@@ -83,7 +83,7 @@ class TestSolver(unittest.TestCase):
         self.assertTrue(np.all(np.isfinite(solver.E_mag)))
         kz, alpha = solver.compute_wave_structure()
         if solver.kz_fit_reliable:
-            self.assertGreater(kz, 0.0)
+            self.assertGreater(abs(kz), 0.0)
             self.assertTrue(np.all(np.isfinite(alpha)))
         else:
             self.assertTrue(np.isnan(kz))

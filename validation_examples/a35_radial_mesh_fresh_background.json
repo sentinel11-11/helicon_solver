@@ -1,0 +1,184 @@
+{
+  "scope": "Local radial slice at z=0.4997m; analytic density and equilibrium recomputed at each Nr; fixed physical absorber thickness",
+  "physical_model_validated": false,
+  "records": [
+    {
+      "radial_Nr": 240,
+      "radial_pml_cells": 12,
+      "scaling": "equilibrated",
+      "source_fingerprint": "dc5582a26a5c07b5573e5810a3e4c0b8022c436bb5b410dc30c56537f2b2006d",
+      "field_solve_repeated": false,
+      "physical_mode_validated": false,
+      "frequency_Hz": 10000000.0,
+      "m": 1,
+      "driven_grid": [
+        240,
+        800
+      ],
+      "local_z_m": 0.4997,
+      "background_radial_samples": 240,
+      "background_evaluation": "recomputed on eigenmode grid; physical plasma edge retained",
+      "boundary": {
+        "pec_pml_termination": true,
+        "pml_formulation": "passive_absorber",
+        "absorber_conductivity_S_m": 3.0
+      },
+      "runtime": {
+        "system": "Linux",
+        "numpy": "2.3.5",
+        "scipy": "1.17.0"
+      },
+      "damped_reference_only": {
+        "kz_real_rad_m": 1.1310238805931507,
+        "kz_imag_rad_m": -6.270484427529825,
+        "roughness": 0.016920377086223935,
+        "qep_residual": 1.530883811348629e-10,
+        "accepted_propagating_mode": false,
+        "selection": "least attenuation initial seed, then maximum physical-region overlap"
+      },
+      "selection": "heuristic initial seed; theory is a branch hint only",
+      "status": "numerically_screened_local_mode",
+      "kz_real_rad_m": 21.850793901181497,
+      "kz_imag_rad_m": -9.441066110355836,
+      "qep_residual": 3.2104116068997784e-12,
+      "roughness": 0.21660450878014514,
+      "physical_overlap_previous_grid": null,
+      "pencil": {
+        "scaling": "equilibrated",
+        "k_scale_rad_m": 13518.75168263216,
+        "polynomial_dimension": 719,
+        "finite_eigenvalues": 1007,
+        "column_scale_min": 1.0,
+        "column_scale_max": 1.6979894667810047,
+        "radial_derivative_order": 2,
+        "background_radial_samples": 240,
+        "background_evaluation": "recomputed on eigenmode grid; physical plasma edge retained",
+        "propagating_k_min_rad_m": 1.0,
+        "propagating_k_max_rad_m": 359.9958780712572,
+        "max_propagating_damping_ratio": 0.5,
+        "resolved_strongly_damped_candidates": 70,
+        "resolved_low_k_candidates": 59,
+        "accepted_candidates": 83,
+        "mesh_screened_candidates": 1,
+        "min_qep_residual": 5.468202843806511e-14,
+        "max_qep_residual": 3.2104116068997784e-12
+      }
+    },
+    {
+      "radial_Nr": 300,
+      "radial_pml_cells": 15,
+      "scaling": "equilibrated",
+      "source_fingerprint": "04c7bd30d9f2001fbc80ffac8317d48951997cbe50a232f74ccf4e17fb81a950",
+      "field_solve_repeated": false,
+      "physical_mode_validated": false,
+      "frequency_Hz": 10000000.0,
+      "m": 1,
+      "driven_grid": [
+        240,
+        800
+      ],
+      "local_z_m": 0.4997,
+      "background_radial_samples": 300,
+      "background_evaluation": "recomputed on eigenmode grid; physical plasma edge retained",
+      "boundary": {
+        "pec_pml_termination": true,
+        "pml_formulation": "passive_absorber",
+        "absorber_conductivity_S_m": 3.0
+      },
+      "runtime": {
+        "system": "Linux",
+        "numpy": "2.3.5",
+        "scipy": "1.17.0"
+      },
+      "damped_reference_only": {
+        "kz_real_rad_m": 1.0632132747782084,
+        "kz_imag_rad_m": -6.446341506877129,
+        "roughness": 0.02555849204388358,
+        "qep_residual": 1.6071379044406337e-10,
+        "accepted_propagating_mode": false,
+        "selection": "least attenuation initial seed, then maximum physical-region overlap",
+        "relative_kz_change": 0.02958063806220698,
+        "overlap_previous_grid": 0.9958567220575543
+      },
+      "status": "no_mesh_screened_propagating_mode",
+      "pencil": {
+        "scaling": "equilibrated",
+        "k_scale_rad_m": 16886.174437375095,
+        "polynomial_dimension": 899,
+        "finite_eigenvalues": 1264,
+        "column_scale_min": 1.0,
+        "column_scale_max": 1.7004570104002628,
+        "radial_derivative_order": 2,
+        "background_radial_samples": 300,
+        "background_evaluation": "recomputed on eigenmode grid; physical plasma edge retained",
+        "propagating_k_min_rad_m": 1.0,
+        "propagating_k_max_rad_m": 359.99619651266704,
+        "max_propagating_damping_ratio": 0.5,
+        "resolved_strongly_damped_candidates": 87,
+        "resolved_low_k_candidates": 74,
+        "accepted_candidates": 99,
+        "mesh_screened_candidates": 0,
+        "min_qep_residual": 7.266630581471052e-14,
+        "max_qep_residual": 4.364770438802189e-12
+      }
+    },
+    {
+      "radial_Nr": 360,
+      "radial_pml_cells": 18,
+      "scaling": "equilibrated",
+      "source_fingerprint": "2f97c2e3fb4681f61c7d95bd66af1a373c4759b927eb19ff89395d81db5639ed",
+      "field_solve_repeated": false,
+      "physical_mode_validated": false,
+      "frequency_Hz": 10000000.0,
+      "m": 1,
+      "driven_grid": [
+        240,
+        800
+      ],
+      "local_z_m": 0.4997,
+      "background_radial_samples": 360,
+      "background_evaluation": "recomputed on eigenmode grid; physical plasma edge retained",
+      "boundary": {
+        "pec_pml_termination": true,
+        "pml_formulation": "passive_absorber",
+        "absorber_conductivity_S_m": 3.0
+      },
+      "runtime": {
+        "system": "Linux",
+        "numpy": "2.3.5",
+        "scipy": "1.17.0"
+      },
+      "damped_reference_only": {
+        "kz_real_rad_m": 1.3107418239151198,
+        "kz_imag_rad_m": -6.362154998257386,
+        "roughness": 0.03875776855602195,
+        "qep_residual": 1.6758787937586654e-10,
+        "accepted_propagating_mode": false,
+        "selection": "least attenuation initial seed, then maximum physical-region overlap",
+        "relative_kz_change": 0.04001773173635909,
+        "overlap_previous_grid": 0.992627107548791
+      },
+      "status": "no_mesh_screened_propagating_mode",
+      "pencil": {
+        "scaling": "equilibrated",
+        "k_scale_rad_m": 20253.59992298096,
+        "polynomial_dimension": 1079,
+        "finite_eigenvalues": 1524,
+        "column_scale_min": 1.0,
+        "column_scale_max": 1.7021045699111466,
+        "radial_derivative_order": 2,
+        "background_radial_samples": 360,
+        "background_evaluation": "recomputed on eigenmode grid; physical plasma edge retained",
+        "propagating_k_min_rad_m": 1.0,
+        "propagating_k_max_rad_m": 359.9963694951838,
+        "max_propagating_damping_ratio": 0.5,
+        "resolved_strongly_damped_candidates": 102,
+        "resolved_low_k_candidates": 92,
+        "accepted_candidates": 99,
+        "mesh_screened_candidates": 0,
+        "min_qep_residual": 1.7647014843782063e-13,
+        "max_qep_residual": 4.7209991337639035e-12
+      }
+    }
+  ]
+}

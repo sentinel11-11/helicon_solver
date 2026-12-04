@@ -31,6 +31,9 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
     g = config["grid"]
     w = config["wave"]
     s = config["solver"]
+    for key in ("radial_derivative_order", "axial_derivative_order"):
+        if s.get(key, 1) not in (1, 2):
+            raise ValueError(f"solver.{key} must be 1 or 2")
     axis_method = str(s.get("axis_regularization", "legacy"))
     if s.get("radial_pencil_scaling", "equilibrated") not in ("none", "equilibrated"):
         raise ValueError("solver.radial_pencil_scaling must be none or equilibrated")
@@ -98,6 +101,14 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             if feed_length <= 0 or float(ant["z_position"]) - feed_length < 0:
                 raise ValueError("Antenna feed leads must remain inside the axial domain")
     antenna_type = str(ant.get("type", "helical")).lower()
+    if antenna_type == "closed_half_helix_two_arm":
+        if any(int(m)%2==0 for m in modes):
+            raise ValueError("Closed half-helix control supports nonzero odd azimuthal modes only")
+        if not np.isclose(float(ant.get('turns',.5)),.5) or ant.get('feed_leads') or ant.get('enforce_current_continuity',False):
+            raise ValueError("Closed half-helix control requires turns=0.5 and no separate feed/projection")
+        smooth=float(ant.get('end_smoothing_m',.006))
+        if not np.isfinite(smooth) or not 0<smooth<antenna_length/2:
+            raise ValueError("Invalid closed half-helix end smoothing")
     if antenna_type in {"right_half_helix_two_arm", "two_arm_half_helix"}:
         if int(ant.get("arm_count", 2)) != 2:
             raise ValueError("Two-arm half-helix source requires antenna.arm_count=2")
@@ -113,8 +124,26 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
     if radius + 3 * width >= extent * (1.0 - radial_pml / nr):
         raise ValueError("Antenna radial source overlaps the PML")
 
+    for name in ('kz_fit_min_cycles','kz_fit_max_rad_m','kz_fit_max_alpha_m_inv'):
+        if name in s and (not np.isfinite(float(s[name])) or float(s[name]) <= 0):
+            raise ValueError(f"solver.{name} must be finite and positive")
+    purity=float(s.get('kz_fit_min_purity',.85))
+    if not np.isfinite(purity) or not 0 < purity <= 1:
+        raise ValueError('solver.kz_fit_min_purity must be in (0, 1]')
+    solenoid=p.get('magnetic_field',{}).get('solenoid',{})
+    for section in solenoid.get('sections',[]):
+        quadrature=section.get('axial_quadrature',solenoid.get('axial_quadrature','gauss_legendre'))
+        if quadrature not in ('gauss_legendre','legacy_equal_endpoints'):
+            raise ValueError('Unknown solenoid axial_quadrature')
+
     unknowns = 3 * nr * nz
     warnings = []
+    if solenoid.get('sections'):
+        quadratures=[section.get('axial_quadrature',solenoid.get('axial_quadrature','gauss_legendre')) for section in solenoid['sections']]
+        if 'legacy_equal_endpoints' in quadratures:
+            warnings.append('Legacy equal-endpoint solenoid sampling is for reproduction only; a shared section endpoint creates an artificial field pileup')
+        elif any(int(section.get('axial_samples',16)) < 64 for section in solenoid['sections']):
+            warnings.append('Solenoid quadrature uses fewer than 64 samples per section; check convergence before interpreting fine axial structure')
     if axis_method == "coupled_m1":
         warnings.append("For m=+/-1, coupled first-cell axis closure removes Nz unknowns; residual is checked in the constrained Galerkin equations")
     if pml_formulation == "tensor":
@@ -153,6 +182,19 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             raise ValueError("PLM-M magnet cross-section side must be 0.018 m")
         if len(sections) != 2:
             raise ValueError("PLM-M solenoid must be configured as two sections")
+        coil_radius = float(magnetic.get("solenoid", {}).get("radius_m", 0.04))
+        from magnetic_system import _section_geometry
+        edges = np.linspace(0.0, length, 3)
+        intersects_axially = any(
+            max(float(ant["z_position"]), start) < min(float(ant["z_position"]) + antenna_length, end)
+            for start, end in (_section_geometry(section, edges[i], edges[i+1])
+                               for i, section in enumerate(sections))
+        )
+        if intersects_axially and abs(radius - coil_radius) <= 3 * width:
+            warnings.append(
+                f"RF source radius {radius:g} m overlaps the configured idealized solenoid sheet "
+                f"at {coil_radius:g} m over the antenna's z interval; verify coil radius and antenna "
+                "placement. Magnetic hardware is not represented as an RF conductor")
         warnings.append("The PLM-M field model uses the supplied 8 x (0.608 m, 0.018 m square) magnet dimensions")
         warnings.append("The 2-D FDFD run uses the axisymmetric average of the discrete 3-D cusp field")
         if magnetic.get("geometry_status", "provisional") != "measured":

@@ -49,6 +49,7 @@ class MagneticSystemTests(unittest.TestCase):
         spec = {
             "solenoid": {
                 "radius_m": 0.04,
+                "axial_quadrature": "legacy_equal_endpoints",
                 "sections": [
                     {"z_start_m": 0.0, "z_end_m": 0.3, "turns": 2.0, "current_A": 3.0, "axial_samples": 2},
                     {"z_start_m": 0.3, "z_end_m": 0.6, "turns": 2.0, "current_A": 3.0, "axial_samples": 2},

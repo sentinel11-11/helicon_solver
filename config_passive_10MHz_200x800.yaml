@@ -36,6 +36,7 @@ plasma:
         current_A: 1.0
         current_sign: 1.0
         axial_samples: 16
+      axial_quadrature: legacy_equal_endpoints
     magnets:
       count: 8
       length_m: 0.608
