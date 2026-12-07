@@ -143,11 +143,35 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
 
     unknowns = 3 * nr * nz
     warnings = []
+    profile = str(p.get("profile", "parabolic")).lower()
+    edge_scale_length_m = p.get("edge_scale_length_m")
+    supported_profiles = {"parabolic", "flat", "gaussian", "parabolic_exponential_edge"}
+    if profile not in supported_profiles:
+        raise ValueError(f"Unsupported plasma.profile: {profile}")
+    if profile == "parabolic_exponential_edge":
+        if edge_scale_length_m is None:
+            raise ValueError(
+                "plasma.edge_scale_length_m is required for "
+                "plasma.profile=parabolic_exponential_edge"
+            )
+        edge_scale_length_m = float(edge_scale_length_m)
+        if not np.isfinite(edge_scale_length_m) or not 0 < edge_scale_length_m < a:
+            raise ValueError("plasma.edge_scale_length_m must lie between 0 and plasma.radius")
+        warnings.append(
+            f"Parameterized parabolic-exponential edge: e-folding length "
+            f"{edge_scale_length_m*1000:.3g} mm is an unmeasured sensitivity parameter, "
+            "not a PLM-M measurement; its exponential tail extends beyond plasma.radius."
+        )
+        if config.get("materials", {}).get("layers"):
+            warnings.append(
+                "Check dielectric material annuli against the parameterized exponential plasma tail; "
+                "plasma.radius is only the reference-core radius for this profile."
+            )
     # The local cold Stix tensor can contain a parallel Re(P)=0 dielectric transition.
-    # Report when its radial density scale is below the mesh resolution; do not
-    # silently treat a converged linear solve as a resolved physical solution.
+    # Report numerical resolution and the radius available before the radial PML.
     density_map_configured = bool(p.get("density_map_csv"))
     axial_density_model = str(p.get("density_axial", {}).get("model", "uniform")).lower()
+    radial_non_pml_limit = extent * (1.0 - radial_pml / nr)
     if density_map_configured:
         warnings.append(
             "Cold-plasma Re(P)=0 audit is not evaluated for density_map_csv; "
@@ -164,7 +188,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 omega=2.0 * np.pi * float(frequency),
                 n_peak=float(p["n_e_peak"]),
                 radius_m=a,
-                profile=str(p.get("profile", "parabolic")),
+                profile=profile,
                 nu_en=float(p.get("nu_en", 0.0)),
                 nu_in=float(p.get("nu_in", 0.0)),
                 ion_mass=float(p.get("ion_mass", 1.67262192369e-27)),
@@ -172,18 +196,53 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 driven_dr_m=extent / nr,
                 eigen_dr_m=extent / modal_nr,
                 minimum_cells=float(s.get("cold_resonance_min_cells", 6.0)),
+                edge_scale_length_m=edge_scale_length_m,
+                minimum_pml_clearance_cells=float(s.get("cold_resonance_pml_clearance_cells", 6.0)),
+                radial_limit_m=radial_non_pml_limit,
+                temperature_eV=float(p.get("T_e", 0.0)),
+                B0=float(p.get("B0", 0.0)),
             )
-            if edge_audit["status"] == "continuous_crossing" and not edge_audit["resolved"]:
-                warnings.append(
-                    f"Cold-plasma Re(P)=0 dielectric-zero transition at f={float(frequency)/1e6:g} MHz, "
-                    f"r={edge_audit['p_zero_radius_m']*100:.6f} cm; "
-                    f"density scale length={edge_audit['density_scale_length_m']:.3e} m, "
-                    f"only {edge_audit['driven_cells_per_scale']:.3e} driven-grid cells "
-                    f"and {edge_audit['eigenmode_cells_per_scale']:.3e} eigen-grid cells "
-                    f"(configured minimum {edge_audit['minimum_cells_required']:g}). "
-                    "The local cold-plasma model does not use T_e to regularize this transition; "
-                    "the local edge dielectric structure and associated field/absorption predictions are not resolved."
-                )
+            if edge_audit["status"] == "continuous_crossing":
+                if edge_audit["p_zero_inside_radial_limit"] is False:
+                    warnings.append(
+                        f"Cold-plasma Re(P)=0 transition at f={float(frequency)/1e6:g} MHz, "
+                        f"r={edge_audit['p_zero_radius_m']*100:.4f} cm, lies outside the "
+                        f"non-PML radial domain ending at {radial_non_pml_limit*100:.4f} cm. "
+                        "The tail has not reached the dielectric transition before the radial absorber."
+                    )
+                elif (
+                    edge_audit["driven_cells_per_scale"] < edge_audit["minimum_cells_required"]
+                    or edge_audit["eigenmode_cells_per_scale"] < edge_audit["minimum_cells_required"]
+                ):
+                    warnings.append(
+                        f"Cold-plasma Re(P)=0 dielectric-zero transition at f={float(frequency)/1e6:g} MHz, "
+                        f"r={edge_audit['p_zero_radius_m']*100:.6f} cm; "
+                        f"density scale length={edge_audit['density_scale_length_m']:.3e} m, "
+                        f"only {edge_audit['driven_cells_per_scale']:.3e} driven-grid cells "
+                        f"and {edge_audit['eigenmode_cells_per_scale']:.3e} eigen-grid cells "
+                        f"(configured minimum {edge_audit['minimum_cells_required']:g}). "
+                        "The local cold-plasma edge transition is not resolved by the configured mesh."
+                    )
+                pml_clearance_cells = edge_audit.get("p_zero_to_radial_pml_clearance_cells")
+                if (
+                    edge_audit["p_zero_inside_radial_limit"] is True
+                    and pml_clearance_cells is not None
+                    and pml_clearance_cells < edge_audit["minimum_pml_clearance_cells"]
+                ):
+                    warnings.append(
+                        f"The Re(P)=0 transition is only {pml_clearance_cells:.2f} radial cells "
+                        f"from the radial PML; configured minimum clearance is "
+                        f"{edge_audit['minimum_pml_clearance_cells']:g} cells. "
+                        "Move the absorber outward or enlarge the radial domain before interpreting the edge."
+                    )
+                debye_ratio = edge_audit.get("debye_to_gradient_scale_ratio")
+                if debye_ratio is not None and debye_ratio >= 1.0:
+                    warnings.append(
+                        f"At Re(P)=0, the Debye length is {debye_ratio:.3g} times the density "
+                        "gradient scale. Finite-temperature/nonlocal edge effects are therefore not "
+                        "small on this scale; T_e is diagnostic only and the RF dielectric tensor "
+                        "remains local and cold."
+                    )
             elif edge_audit["status"] == "truncated_edge_jump":
                 warnings.append(
                     f"Density profile {edge_audit['profile']!r} is cut off while its edge density "

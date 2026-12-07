@@ -74,19 +74,50 @@ class StixTensor:
         return self.S * np.eye(3, dtype=complex) + (self.P - self.S) * np.outer(b, b) - 1j * self.D * cross
 
 
-def density_profile(r, r0, n_peak, kind="parabolic"):
+def parabolic_exponential_edge_parameters(r0, n_peak, edge_scale_length_m):
+    """Return the C1-matched core/tail join for a parabolic-exponential profile."""
+    r0 = float(r0)
+    n_peak = float(n_peak)
+    edge_scale_length_m = float(edge_scale_length_m)
+    if (not np.all(np.isfinite([r0, n_peak, edge_scale_length_m]))
+            or r0 <= 0 or n_peak < 0
+            or edge_scale_length_m <= 0 or edge_scale_length_m >= r0):
+        raise ValueError("Invalid parameters for the parabolic-exponential edge")
+    r_join = np.sqrt(r0 * r0 + edge_scale_length_m * edge_scale_length_m) - edge_scale_length_m
+    n_join = n_peak * (1.0 - (r_join / r0) ** 2)
+    return float(r_join), float(n_join)
+
+
+def density_profile(r, r0, n_peak, kind="parabolic", edge_scale_length_m=None):
+    """Evaluate an analytic radial density profile.
+
+    The parabolic-exponential option joins the parabolic core C1-continuously
+    to an exponential tail. Its scale length is an unmeasured sensitivity
+    parameter; the tail extends beyond r0.
+    """
     r = np.asarray(r, dtype=float)
-    if r0 <= 0 or n_peak < 0:
-        raise ValueError("Invalid plasma radius or peak density")
+    r0 = float(r0)
+    n_peak = float(n_peak)
+    kind = str(kind).lower()
+    if (not np.all(np.isfinite([r0, n_peak])) or r0 <= 0 or n_peak < 0
+            or np.any(~np.isfinite(r)) or np.any(r < 0)):
+        raise ValueError("Invalid radial coordinate, plasma radius or peak density")
     if kind == "parabolic":
         shape = np.maximum(0.0, 1.0 - (r / r0) ** 2)
-    elif kind == "flat":
-        shape = np.ones_like(r)
-    elif kind == "gaussian":
+        return np.where(r < r0, n_peak * shape, 0.0)
+    if kind == "flat":
+        return np.where(r < r0, n_peak, 0.0)
+    if kind == "gaussian":
         shape = np.exp(-(r / (0.5 * r0)) ** 2)
-    else:
-        raise ValueError(f"Unknown density profile: {kind}")
-    return np.where(r < r0, n_peak * shape, 0.0)
+        return np.where(r < r0, n_peak * shape, 0.0)
+    if kind == "parabolic_exponential_edge":
+        if edge_scale_length_m is None:
+            raise ValueError("edge_scale_length_m is required for parabolic_exponential_edge")
+        r_join, n_join = parabolic_exponential_edge_parameters(r0, n_peak, edge_scale_length_m)
+        tail = n_join * np.exp(-np.maximum(r - r_join, 0.0) / float(edge_scale_length_m))
+        core = n_peak * np.maximum(0.0, 1.0 - (r / r0) ** 2)
+        return np.where(r < r_join, core, tail)
+    raise ValueError(f"Unknown density profile: {kind}")
 
 
 def theoretical_kz(omega, n_e, B0, m_mode=1, k_perp=0.0):

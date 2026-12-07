@@ -25,7 +25,11 @@ class Background:
         self.R, self.Z = np.meshgrid(self.r, self.z, indexing="ij")
         p = config["plasma"]
         self.radius = float(p["radius"])
-        self.n_e = density_profile(self.R, self.radius, float(p["n_e_peak"]), p.get("profile", "parabolic"))
+        self.n_e = density_profile(
+            self.R, self.radius, float(p["n_e_peak"]),
+            p.get("profile", "parabolic"),
+            edge_scale_length_m=p.get("edge_scale_length_m"),
+        )
         self.n_e *= self._axial_factor(p.get("density_axial"))
         if p.get("density_map_csv"):
             data = np.genfromtxt(p["density_map_csv"], names=True, delimiter=",", encoding="utf-8")
