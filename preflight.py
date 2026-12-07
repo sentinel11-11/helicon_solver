@@ -141,7 +141,10 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
         if quadrature not in ('gauss_legendre','legacy_equal_endpoints'):
             raise ValueError('Unknown solenoid axial_quadrature')
 
+    # Match the constrained m=+/-1 Galerkin system used by the field solver.
     unknowns = 3 * nr * nz
+    if axis_method == "coupled_m1" and any(abs(int(mode)) == 1 for mode in modes):
+        unknowns -= nz
     warnings = []
     # The local cold Stix tensor can contain a parallel Re(P)=0 dielectric transition.
     # Report when its radial density scale is below the mesh resolution; do not
@@ -159,6 +162,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             "the configured axial density variation is not included in this estimate."
         )
     else:
+        edge_audits = []
         for frequency in frequencies:
             edge_audit = cold_plasma_parallel_p_zero_diagnostic(
                 omega=2.0 * np.pi * float(frequency),
@@ -173,30 +177,45 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 eigen_dr_m=extent / modal_nr,
                 minimum_cells=float(s.get("cold_resonance_min_cells", 6.0)),
             )
-            if edge_audit["status"] == "continuous_crossing" and not edge_audit["resolved"]:
-                warnings.append(
-                    f"Cold-plasma Re(P)=0 dielectric-zero transition at f={float(frequency)/1e6:g} MHz, "
-                    f"r={edge_audit['p_zero_radius_m']*100:.6f} cm; "
-                    f"density scale length={edge_audit['density_scale_length_m']:.3e} m, "
-                    f"only {edge_audit['driven_cells_per_scale']:.3e} driven-grid cells "
-                    f"and {edge_audit['eigenmode_cells_per_scale']:.3e} eigen-grid cells "
-                    f"(configured minimum {edge_audit['minimum_cells_required']:g}). "
-                    "The local cold-plasma model does not use T_e to regularize this transition; "
-                    "the local edge dielectric structure and associated field/absorption predictions are not resolved."
-                )
-            elif edge_audit["status"] == "truncated_edge_jump":
-                warnings.append(
-                    f"Density profile {edge_audit['profile']!r} is cut off while its edge density "
-                    f"({edge_audit['edge_density_before_cutoff_m3']:.3e} m^-3) exceeds the "
-                    f"cold-plasma Re(P)=0 critical density ({edge_audit['critical_density_m3']:.3e} m^-3). "
-                    "The plasma-vacuum interface is a discontinuous constitutive jump and needs "
-                    "an interface-convergence check."
-                )
-            elif edge_audit["status"] == "profile_not_assessed":
-                warnings.append(
-                    f"Cold-plasma Re(P)=0 resolution was not assessed for profile "
-                    f"{edge_audit['profile']!r}; verify the supplied density map/profile explicitly."
-                )
+            edge_audits.append((float(frequency), edge_audit))
+
+        unresolved = [(f, audit) for f, audit in edge_audits
+                      if audit["status"] == "continuous_crossing" and not audit["resolved"]]
+        if unresolved:
+            f_values = [f / 1e6 for f, _ in unresolved]
+            radii_cm = [audit["p_zero_radius_m"] * 100 for _, audit in unresolved]
+            scale_nm = [audit["density_scale_length_m"] * 1e9 for _, audit in unresolved]
+            driven_cells = [audit["driven_cells_per_scale"] for _, audit in unresolved]
+            eigen_cells = [audit["eigenmode_cells_per_scale"] for _, audit in unresolved]
+            required_cells = max(audit["minimum_cells_required"] for _, audit in unresolved)
+            warnings.append(
+                f"Unresolved cold-plasma Re(P)=0 edge transition: {len(unresolved)}/{len(edge_audits)} "
+                f"frequencies, {min(f_values):g}–{max(f_values):g} MHz; "
+                f"r={min(radii_cm):.6f}–{max(radii_cm):.6f} cm; "
+                f"L_n={min(scale_nm):.2g}–{max(scale_nm):.2g} nm; "
+                f"resolution={min(driven_cells + eigen_cells):.2e}–{max(driven_cells + eigen_cells):.2e} cells "
+                f"(target >= {required_cells:g}). Edge field and absorption are not mesh-resolved."
+            )
+
+        truncated = [(f, audit) for f, audit in edge_audits
+                     if audit["status"] == "truncated_edge_jump"]
+        if truncated:
+            f_values = [f / 1e6 for f, _ in truncated]
+            audit = truncated[0][1]
+            warnings.append(
+                f"Discontinuous plasma-vacuum cutoff at {len(truncated)}/{len(edge_audits)} frequencies "
+                f"({min(f_values):g}–{max(f_values):g} MHz): edge density "
+                f"{audit['edge_density_before_cutoff_m3']:.2e} m^-3 exceeds Re(P)=0 critical density "
+                f"{audit['critical_density_m3']:.2e} m^-3; check interface convergence."
+            )
+
+        not_assessed = [(f, audit) for f, audit in edge_audits
+                        if audit["status"] == "profile_not_assessed"]
+        if not_assessed:
+            warnings.append(
+                f"Cold-plasma edge resolution was not assessed for profile "
+                f"{not_assessed[0][1]['profile']!r}; inspect Re(P) and density scale length directly."
+            )
     if solenoid.get('sections'):
         quadratures=[section.get('axial_quadrature',solenoid.get('axial_quadrature','gauss_legendre')) for section in solenoid['sections']]
         if 'legacy_equal_endpoints' in quadratures:
@@ -204,24 +223,24 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
         elif any(int(section.get('axial_samples',16)) < 64 for section in solenoid['sections']):
             warnings.append('Solenoid quadrature uses fewer than 64 samples per section; check convergence before interpreting fine axial structure')
     if axis_method == "coupled_m1":
-        warnings.append("For m=+/-1, coupled first-cell axis closure removes Nz unknowns; residual is checked in the constrained Galerkin equations")
+        warnings.append("m=+/-1 axis closure removes Nz unknowns; residual is checked in the constrained Galerkin equations")
     if pml_formulation == "tensor":
         warnings.append("Tensor PML transforms both full dielectric tensor and permeability; boundary/axis convergence still requires validation")
     if pml_formulation == "passive_absorber":
-        warnings.append("Passive conductivity absorber is not perfectly matched; thickness/distance convergence is required")
+        warnings.append("Passive conductivity absorber is approximate, not perfectly matched; verify thickness and distance convergence")
     if z_min < 0 or z_max > length:
         warnings.append(f"Physical z=[0, {length:g}] m; computational z=[{z_min:g}, {z_max:g}] m; "
                         f"dz={(z_max-z_min)/nz:g} m; buffers continue edge constitutive parameters artificially")
     if method == "auto" and unknowns > int(s.get("direct_max_unknowns", 25000)):
-        warnings.append("The auto solver selects iterative GMRES; ILU may fail on this FDFD matrix")
+        warnings.append("Auto mode selects GMRES; ILU preconditioning may fail for this FDFD matrix")
     if method == "direct" and unknowns >= 200_000:
-        warnings.append("Large sparse LU factorization may use much more RAM than the stored matrix")
+        warnings.append("Sparse LU peak RAM can substantially exceed the matrix storage size")
     if bool(s.get("use_gpu", False)) and method == "direct":
-        warnings.append("solver.method=direct uses CPU sparse LU; set solver.method=gmres to use CUDA")
+        warnings.append("Direct sparse LU runs on CPU; CUDA requires an iterative solver path")
     if config.get("double_layer", {}).get("enabled", False):
-        warnings.append("Double-layer profile is prescribed, not self-consistent or RF-coupled")
+        warnings.append("Double-layer profile is prescribed; it is not self-consistent or RF-coupled")
     if not config.get("plasma", {}).get("density_map_csv"):
-        warnings.append("The density profile is illustrative until replaced by measured PLM-M data")
+        warnings.append("Plasma density is illustrative, not fitted to measured PLM-M data")
     if "current_density" in ant:
         warnings.append(
             "Antenna current_density is a source normalization, not a calibrated PLM-M feed current; "
@@ -246,7 +265,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             "global propagation solution for an axially varying PLM-M background."
         )
     if g.get("dispersion_Nr", nr) < nr:
-        warnings.append("The eigenmode radial grid is coarser than the driven-field radial grid")
+        warnings.append("Eigenmode radial grid is coarser than the driven-field grid")
     magnetic = p.get("magnetic_field", {})
     if magnetic.get("model") == "plmm_assembly":
         magnets = magnetic.get("magnets", {})
@@ -277,7 +296,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 f"RF source radius {radius:g} m overlaps the configured idealized solenoid sheet "
                 f"at {coil_radius:g} m over the antenna's z interval; verify coil radius and antenna "
                 "placement. Magnetic hardware is not represented as an RF conductor")
-        warnings.append("The PLM-M field model uses the supplied 8 x (0.608 m, 0.018 m square) magnet dimensions")
+        warnings.append("PLM-M magnet dimensions: 8 magnets, each 0.608 m long with 18 x 18 mm cross-section")
         magnet_side = float(magnets.get("cross_section_m", 0.018))
         magnet_center_radius = float(magnets.get("center_radius_m", 0.045))
         assumed_inner_gap = magnet_center_radius - 0.5 * magnet_side - a
@@ -288,7 +307,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 "segment approximation is not validated for this near-field geometry; use a finite cuboid "
                 "magnet model or measured magnetic-field map."
             )
-        warnings.append("The 2-D FDFD run uses the axisymmetric average of the discrete 3-D cusp field")
+        warnings.append("2-D RF model uses an axisymmetric average; discrete 3-D cusp structure is omitted")
         polarities = np.asarray(magnets.get("polarities", []), dtype=float)
         azimuths = np.asarray(magnets.get("azimuths_deg", []), dtype=float)
         if representation == "axisymmetric_average" and polarities.shape == (8,) and azimuths.shape == (8,):
@@ -309,7 +328,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
         if magnetic.get("geometry_status", "provisional") != "measured":
             warnings.append("Magnet coordinates, polarities and solenoid calibration are provisional")
         if magnetic.get("normalization", {}).get("enabled", True):
-            warnings.append("The assembly field is normalized to plasma.B0 because coil current and remanence calibration are not supplied")
+            warnings.append("Magnetic assembly is normalized to B0=0.03 T; coil-current and remanence calibration are unavailable")
         nozzle = config.get("geometry", {}).get("nozzle", {})
         if nozzle.get("enabled", False):
             if float(nozzle.get("z_end_m", length)) > length + 1e-12:
@@ -324,7 +343,20 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
 
 def print_preflight(report: PreflightReport) -> None:
     nr, nz = report.grid
-    print(f"[preflight] grid={nr} x {nz}; complex unknowns={report.unknowns:,}; method={report.method}")
-    print(f"[preflight] planned cases={report.run_count}")
-    for warning in report.warnings:
-        print(f"[preflight] NOTE: {warning}")
+    print("=" * 64)
+    print("PREFLIGHT | PLM-M HELICON FDFD")
+    print("=" * 64)
+    print(
+        f"Grid: {nr} x {nz} | unknowns per case: {report.unknowns:,} | "
+        f"solver: {report.method.upper()} | cases: {report.run_count}"
+    )
+    if not report.warnings:
+        print("[OK] No preflight limitations detected.")
+        return
+
+    print(f"Model checks: {len(report.warnings)} item(s)")
+    for index, warning in enumerate(report.warnings, start=1):
+        is_info = warning.startswith(("m=+/-1 axis closure", "PLM-M magnet dimensions"))
+        level = "INFO" if is_info else "WARN"
+        print(f"[{level}] {warning}")
+    print("-" * 64)
