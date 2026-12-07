@@ -235,7 +235,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             "Br, Bphi and Bz; it is not a calibrated three-axis probe model. Enable probe_3axis and supply "
             "measured transfer/cross-talk calibration before interpreting three-axis voltages."
         )
-    if str(p.get("density_axial", {}).get("model", "uniform")).lower() != "uniform" or magnetic.get("model", "uniform") != "uniform":
+    if str(p.get("density_axial", {}).get("model", "uniform")).lower() != "uniform" or p.get("magnetic_field", {}).get("model", "uniform") != "uniform":
         warnings.append(
             "The radial eigenmode calculation is a local slice at solver.dispersion_z_m; it is not a "
             "global propagation solution for an axially varying PLM-M background."
