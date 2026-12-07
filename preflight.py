@@ -143,7 +143,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
 
     unknowns = 3 * nr * nz
     warnings = []
-    # The local cold Stix tensor can contain a parallel P=0 resonance layer.
+    # The local cold Stix tensor can contain a parallel Re(P)=0 dielectric transition.
     # Report when its radial density scale is below the mesh resolution; do not
     # silently treat a converged linear solve as a resolved physical solution.
     density_map_configured = bool(p.get("density_map_csv"))
@@ -194,7 +194,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 )
             elif edge_audit["status"] == "profile_not_assessed":
                 warnings.append(
-                    f"Cold-plasma edge-resonance resolution was not assessed for profile "
+                    f"Cold-plasma Re(P)=0 resolution was not assessed for profile "
                     f"{edge_audit['profile']!r}; verify the supplied density map/profile explicitly."
                 )
     if solenoid.get('sections'):
