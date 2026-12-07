@@ -12,7 +12,10 @@ plasma:
   nu_in: 0.0
   ion_mass: 6.633430378684477e-26
   ion_charge: 1
-  profile: parabolic
+  profile: parabolic  # Control case; keep unchanged until an edge-sensitivity case is selected.
+  # No measured PLM-M edge width is available. For a sensitivity case use:
+  # profile: parabolic_exponential_edge
+  # edge_scale_length_m: <assumed e-folding length in metres>
   density_axial:
     model: uniform
   magnetic_field:
