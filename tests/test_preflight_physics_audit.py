@@ -23,6 +23,8 @@ class PreflightPhysicsAuditTests(unittest.TestCase):
                             for item in report.warnings))
         self.assertTrue(any("local slice at solver.dispersion_z_m" in item
                             for item in report.warnings))
+        self.assertTrue(any("axial point-dipole segment approximation is not validated" in item
+                            for item in report.warnings))
 
 
 if __name__ == "__main__":
