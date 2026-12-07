@@ -113,7 +113,7 @@ places the transition outside the non-PML region.
 Run from the repository root:
 
 \`\`\`bash
-python edge_sensitivity.py --config config.yaml --widths-mm 0.25,0.5,1.0,1.5
+python edge_sensitivity.py --config config.yaml --widths-mm 0.25,0.5,1.0,1.4,1.5,2.0
 \`\`\`
 
 The script exports:
