@@ -20,7 +20,7 @@ from plasma import StixTensor, PlasmaParams, density_profile, configured_theoret
 from boundary import PML
 from background import Background
 from double_layer import DoubleLayerDiagnostics
-from discretization import cylindrical_curl_pair, radial_curl_polynomial, radial_grid_oscillation, regular_axis_projection
+from discretization import cylindrical_curl_pair, radial_curl_polynomial, radial_grid_oscillation, regular_axis_projection, derivative_pair
 from domain import axial_domain, non_pml_mask, physical_mask
 from quadratic_modes import solve_quadratic, polynomial_residual
 
@@ -441,17 +441,30 @@ class HeliconSolver:
         return J
 
     def source_divergence_quality(self, source):
-        """Return a normalized divergence diagnostic for the equivalent RF source."""
+        """Return ||div J||/||J|| using the same adjoint differences as the curl operator.
+
+        The source builder uses the negative-transpose derivative for the
+        discrete continuity equation. Comparing it with np.gradient mixes
+        different stencils and can report a false charge defect for a source
+        that is exactly compatible with the Maxwell operator.
+        """
         total = self.Nr * self.Nz
-        jr = source[:total].reshape(self.Nr, self.Nz)
-        jphi = source[total:2 * total].reshape(self.Nr, self.Nz)
-        jz = source[2 * total:].reshape(self.Nr, self.Nz)
+        jr = np.asarray(source[:total]).reshape(self.Nr, self.Nz)
+        jphi = np.asarray(source[total:2 * total]).reshape(self.Nr, self.Nz)
+        jz = np.asarray(source[2 * total:]).reshape(self.Nr, self.Nz)
         m = int(self.cfg["wave"].get("m_mode", 0))
-        divergence = (
-            np.gradient(self.r[:, None] * jr, self.r, axis=0, edge_order=2) / self.r[:, None]
-            + 1j * m * jphi / self.r[:, None]
-            + np.gradient(jz, self.z, axis=1, edge_order=2)
+        radial_order = int(self.cfg["solver"].get("radial_derivative_order", 1))
+        axial_order = int(self.cfg["solver"].get("axial_derivative_order", 1))
+        _, radial_adjoint = derivative_pair(
+            self.Nr, self.dr, np.ones(self.Nr), order=radial_order
         )
+        _, axial_adjoint = derivative_pair(
+            self.Nz, self.dz, np.ones(self.Nz), order=axial_order
+        )
+        div_r = (radial_adjoint @ (self.r[:, None] * jr)) / self.r[:, None]
+        div_phi = 1j * m * jphi / self.r[:, None]
+        div_z = jz @ axial_adjoint.T
+        divergence = div_r + div_phi + div_z
         mask = self.physical_domain_mask()
         numerator = np.linalg.norm(divergence[mask])
         denominator = np.linalg.norm(np.stack((jr[mask], jphi[mask], jz[mask])))
