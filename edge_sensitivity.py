@@ -182,7 +182,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", default="results_edge_sensitivity")
     parser.add_argument(
         "--widths-mm",
-        default="0.25,0.5,1.0,1.5",
+        default="0.25,0.5,1.0,1.4,1.5,2.0",
         help="Exploratory exponential e-folding lengths in mm; not measured values",
     )
     parser.add_argument("--radial-points", type=int, default=2400)
