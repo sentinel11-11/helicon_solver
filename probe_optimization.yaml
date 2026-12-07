@@ -1,12 +1,8 @@
-fields_root: results
+fields_root: results_plmm_10MHz
 modes:
 - 1
 frequencies_Hz:
-- 5.0e6
-- 7.5e6
-- 9.8e6
-- 12.0e6
-- 15.0e6
+- 10000000.0
 positions:
 - r_m: 0.005
   z_m: 0.25

@@ -17,10 +17,39 @@ class Diagnostics:
         os.makedirs(results_dir, exist_ok=True)
 
     def _save(self, fig, name):
+        s = self.solver
+        tag = (f"f={float(s.cfg['wave']['frequency'])/1e6:g} MHz | m={int(s.cfg['wave'].get('m_mode', 0))} | "
+               f"{s.cfg.get('boundary', {}).get('pml_formulation', 'legacy_stretched')} | "
+               f"axis={s.cfg.get('solver', {}).get('axis_regularization', 'legacy')} | "
+               f"field grid={s.Nr}x{s.Nz}")
+        if hasattr(s, "dispersion_grid_Nr"):
+            tag += f" | radial Nr={s.dispersion_grid_Nr}"
+        if getattr(s, "run_fingerprint", None):
+            tag += f" | id={s.run_fingerprint[:10]}"
+        fig.text(.01, .002, tag, fontsize=5, color="gray")
         path = os.path.join(self.results_dir, name)
         fig.savefig(path, dpi=self.dpi, bbox_inches="tight")
         plt.close(fig)
         print(f"[saved] {path}")
+
+    def _mark_axial_regions(self, ax):
+        s = self.solver
+        start = float(s.z[0]-0.5*s.dz)
+        end = float(s.z[-1]+0.5*s.dz)
+        if start < -1e-12:
+            ax.axvspan(start*100, 0, color="gray", alpha=0.15, label="artificial buffer")
+            ax.axvline(0, color="gray", ls="--", lw=0.8)
+        if end > s.L+1e-12:
+            ax.axvspan(s.L*100, end*100, color="gray", alpha=0.15, label="artificial buffer")
+            ax.axvline(s.L*100, color="gray", ls="--", lw=0.8)
+        width = int(s.cfg["grid"].get("pml_z", 0))*s.dz
+        if width:
+            for left, right in ((start, start+width), (end-width, end)):
+                ax.axvspan(left*100, right*100, facecolor="none", edgecolor="gray",
+                           hatch="///", linewidth=0, alpha=0.4)
+                label = "absorber" if s.cfg.get("boundary", {}).get("pml_formulation") == "passive_absorber" else "PML"
+                ax.text((left+right)*50, 0.98, label, ha="center", va="top", fontsize=6,
+                        rotation=90, color="gray", transform=ax.get_xaxis_transform())
 
     def plot_field_map(self):
         s = self.solver
@@ -40,6 +69,7 @@ class Diagnostics:
             ax.axhline(s.r0 * 100, color="deepskyblue", linestyle="--", linewidth=1.1)
             ax.set_ylabel("r, cm")
             ax.set_title(title)
+            self._mark_axial_regions(ax)
             ax.grid(False)
             fig.colorbar(im, ax=ax, label="V/m (magnitude)")
         axes[-1].set_xlabel("z, cm")
@@ -71,12 +101,13 @@ class Diagnostics:
         if phase is not None and len(phase) == len(z_slice):
             axes[0].plot(z_slice * 100, phase, "k.", ms=3, label="unwrapped phase")
             if getattr(s, "kz_fit_reliable", False) and np.isfinite(k_local):
-                fit = s.kz_phase_slope * (z_slice - np.mean(z_slice)) + np.mean(phase)
+                fit = s.kz_phase_fit
                 axes[0].plot(z_slice * 100, fit, "r-", lw=1.5,
-                             label=f"phase fit: |kz|={abs(k_local)/100:.4f} 1/cm")
+                             label=f"accepted fit: signed kz={k_local/100:.4f} 1/cm")
             axes[0].set_ylabel("phase, rad")
             axes[0].set_title(
-                f"Downstream phase fit ({getattr(s, 'kz_component', 'unknown')}; "
+                f"Downstream phase fit [{'accepted' if s.kz_fit_reliable else 'REJECTED'}] "
+                f"({getattr(s, 'kz_component', 'unknown')}; "
                 f"quality={getattr(s, 'kz_fit_quality', 0):.2f}; "
                 f"cycles={getattr(s, 'kz_phase_cycles', 0):.2f})"
             )
@@ -92,12 +123,50 @@ class Diagnostics:
             alpha_plot = np.asarray(alpha_local)
             if alpha_plot.size != z_slice.size:
                 alpha_plot = np.resize(alpha_plot, z_slice.size)
-        axes[1].plot(z_slice * 100, alpha_plot / 100, "b-", lw=1.5)
+        if np.any(np.isfinite(alpha_plot)):
+            axes[1].plot(z_slice * 100, alpha_plot / 100, "b-", lw=1.5)
+        else:
+            import textwrap
+            axes[1].text(.03,.85,"No accepted attenuation estimate.\n"+
+                         textwrap.fill(getattr(s,'kz_fit_reason','fit rejected'),100),
+                         transform=axes[1].transAxes,va='top',fontsize=9)
+            axes[1].set_ylim(-1,1)
         axes[1].set_xlabel("z, cm")
         axes[1].set_ylabel(r"$\alpha$, 1/cm")
         axes[1].set_title("Estimated amplitude attenuation coefficient")
         axes[1].grid(True, alpha=0.3)
         self._save(fig, "wave_structure.png")
+
+    def plot_wave_analysis_diagnostics(self):
+        s = self.solver
+        s.compute_wave_structure()
+        report = s.kz_wave_diagnostics
+        fig, axes = plt.subplots(3,1,figsize=(10,9))
+        axes[0].plot(s.kz_z*100,s.kz_local_phase/100,label='median apparent phase slope')
+        axes[0].fill_between(s.kz_z*100,s.kz_local_phase_low/100,s.kz_local_phase_high/100,
+                             alpha=.2,label='10-90% spread across traces')
+        axes[0].axhline(0,color='gray',lw=.8)
+        axes[0].set(xlabel='z, cm',ylabel='apparent kz, 1/cm',
+                    title='Adjacent-sample phase slopes (diagnostic, not local modal dispersion)')
+        axes[0].legend(fontsize=8);axes[0].grid(alpha=.25)
+        reports = [dict(report,purity=s.kz_fit_purity,accepted=s.kz_fit_reliable)] + report.get('windows',[])
+        labels = ['full window'] + [f"{v['window_z_m'][0]*100:.1f}-{v['window_z_m'][1]*100:.1f} cm" for v in reports[1:]]
+        x = np.arange(len(reports))
+        axes[1].bar(x-.17,[v['purity'] for v in reports],width=.34,label='single exponential')
+        axes[1].bar(x+.17,[v['rank_one_ceiling'] for v in reports],width=.34,label='rank-one upper bound')
+        axes[1].axhline(report['thresholds']['min_purity'],color='black',ls='--',label='required purity')
+        axes[1].set(xticks=x,xticklabels=labels,ylim=(0,1.08),ylabel='normalized trace energy fraction',
+                    title='All predefined windows are reported; none replaces the global result')
+        axes[1].legend(fontsize=8,ncol=3)
+        for i,v in enumerate(reports):
+            axes[2].plot(i,v['candidate_kz_rad_m']/100,'o' if v['accepted'] else 'x',color='black',ms=8)
+            axes[2].annotate('accepted' if v['accepted'] else 'rejected',(i,v['candidate_kz_rad_m']/100),
+                             xytext=(0,9),textcoords='offset points',ha='center',fontsize=8)
+        axes[2].set(xticks=x,xticklabels=labels,ylabel='candidate signed kz, 1/cm',
+                    title='Candidates remain unvalidated when phase, purity or support checks fail')
+        axes[2].margins(y=.4);axes[2].grid(alpha=.25)
+        fig.tight_layout(pad=2)
+        self._save(fig,'wave_analysis_diagnostics.png')
 
     def plot_magnetic_field_map(self):
         s = self.solver
@@ -123,6 +192,7 @@ class Diagnostics:
             axes[row, 0].set_ylabel("r, cm")
             for ax in axes[row]:
                 ax.axhline(s.r0 * 100, ls="--", lw=0.8, color="deepskyblue")
+                self._mark_axial_regions(ax)
         for ax in axes[-1]:
             ax.set_xlabel("z, cm")
         fig.tight_layout()
@@ -177,8 +247,24 @@ class Diagnostics:
         ax.set_xlabel("z, cm")
         ax.set_ylabel("r, cm")
         ax.set_title("Estimated absorbed power density")
+        self._mark_axial_regions(ax)
         fig.colorbar(im, ax=ax, label=r"W/m$^3$")
         self._save(fig, "absorbed_power.png")
+        positive = P[np.isfinite(P) & (P > 0)]
+        if positive.size:
+            peak = float(np.max(positive))
+            floor = max(float(np.min(positive)), peak*1e-6)
+            if floor < peak:
+                fig, ax = plt.subplots(figsize=(10,6))
+                values = np.ma.masked_where(~np.isfinite(P) | (P <= 0), P)
+                im = ax.pcolormesh(s.z*100,s.r*100,values,shading="auto",cmap="hot",
+                                   norm=LogNorm(vmin=floor,vmax=peak))
+                ax.set(xlabel="z, cm",ylabel="r, cm",
+                       title="Absorbed power density, logarithmic scale (up to 6 decades)")
+                ax.axhline(s.r0*100,color="cyan",ls="--",lw=.8)
+                self._mark_axial_regions(ax)
+                fig.colorbar(im,ax=ax,label=r"W/m$^3$")
+                self._save(fig,"absorbed_power_log.png")
 
     def plot_poynting(self):
         s = self.solver
@@ -190,8 +276,35 @@ class Diagnostics:
         ax.set_xlabel("z, cm")
         ax.set_ylabel("r, cm")
         ax.set_title("Physical-domain axial Poynting flux")
+        self._mark_axial_regions(ax)
         fig.colorbar(im, ax=ax, label=r"W/m$^2$")
         self._save(fig, "poynting.png")
+
+    def plot_power_budget(self):
+        s = self.solver
+        mask = s.physical_domain_mask()
+        radial, axial = s.compute_poynting()
+        weights = 2*np.pi*s.r[:, None]*s.dr
+        flux = np.sum(np.where(mask, axial, 0)*weights, axis=0)
+        absorption = s.compute_absorbed_power()+s.compute_material_absorption()
+        absorbed_per_m = np.sum(np.where(mask, absorption, 0)*weights, axis=0)
+        source = np.asarray(s.source_current).reshape(3, s.Nr, s.Nz)
+        fields = np.stack((s.Er, s.Ephi, s.Ez))
+        supplied = -0.5*np.real(np.sum(fields*np.conj(source), axis=0))
+        supplied_per_m = np.sum(np.where(mask, supplied, 0)*weights, axis=0)
+        active = np.any(mask, axis=0)
+        fig, axes = plt.subplots(2, 1, figsize=(9, 7), sharex=True)
+        axes[0].plot(s.z[active]*100, flux[active], label="signed axial power")
+        axes[0].axhline(0, color="gray", lw=0.8)
+        axes[0].set_ylabel("Pz, W")
+        axes[0].set_title("Power accounting in the physical domain, absorbing layers excluded")
+        axes[1].plot(s.z[active]*100, absorbed_per_m[active], label="plasma + material absorption")
+        axes[1].plot(s.z[active]*100, supplied_per_m[active], label="antenna power supplied")
+        axes[1].set(xlabel="z, cm", ylabel="W/m")
+        for ax in axes:
+            ax.grid(True, alpha=0.3)
+            ax.legend(fontsize=8)
+        self._save(fig, "power_budget.png")
 
     def plot_dispersion_map(self):
         s = self.solver
@@ -245,6 +358,8 @@ class Diagnostics:
         s = self.solver
         from plasma import configured_theoretical_kz
         from solver import select_dispersion_mode
+        if k_eigenmode is None:
+            modes = s.compute_dispersion_modes()
         n_reference = float(getattr(s, "dispersion_reference_n_e", s.params.n_e))
         b_reference = float(getattr(s, "dispersion_reference_B0_T", s.params.B0))
         k_theory = configured_theoretical_kz(
@@ -254,8 +369,8 @@ class Diagnostics:
         k_sim, _ = s.compute_wave_structure()
         quality = float(getattr(s, "kz_fit_quality", 0.0))
         if k_eigenmode is None:
-            modes = s.compute_dispersion_modes()
-            k_eigenmode = select_dispersion_mode(modes, abs(k_theory))
+            k_eigenmode = select_dispersion_mode(modes, abs(k_theory),
+                require_resolved=s.cfg.get("solver", {}).get("strict_radial_validation", False))
         eigen_resolved = bool(k_eigenmode.get("radial_grid_resolved", False)) if isinstance(k_eigenmode, dict) else False
         eigen_roughness = float(k_eigenmode.get("radial_grid_oscillation", float("nan"))) if isinstance(k_eigenmode, dict) else float("nan")
         k_eigenmode = k_eigenmode["kz"] if isinstance(k_eigenmode, dict) else complex(k_eigenmode)
@@ -264,14 +379,14 @@ class Diagnostics:
         theory_model = str(s.cfg.get("solver", {}).get("theory_model", "whistler")).lower()
         theory_label = "Full Stix\nparallel branch" if theory_model in ("full_stix", "stix", "parallel_stix") else "Whistler\nasymptote"
         labels = [theory_label, "Radial eigenmode\n(mesh-screened)" if eigen_resolved else "Radial eigenmode\n(UNVERIFIED)"]
-        values = [abs(k_theory) / 100, abs(k_eigenmode) / 100]
+        values = [abs(k_theory.real) / 100, abs(k_eigenmode.real) / 100]
         colors = ["steelblue", "seagreen" if eigen_resolved else "gray"]
         if np.isfinite(k_sim):
             labels.append("Driven-field\nphase fit")
             values.append(abs(k_sim) / 100)
             colors.append("coral")
         ax.bar(labels, values, color=colors)
-        ax.set_ylabel(r"$|k_z|$, cm$^{-1}$")
+        ax.set_ylabel(r"$|\mathrm{Re}(k_z)|$, cm$^{-1}$")
         ax.set_title("Asymptotic theory, radial eigenmode and source-driven field")
         ax.grid(True, alpha=0.3, axis="y")
         self._save(fig, "theory_vs_sim.png")
@@ -295,8 +410,10 @@ class Diagnostics:
         if np.isfinite(err_field):
             print(f"[field-fit delta vs asymptote] {err_field:.2f}% (source-driven field may contain several modes)")
         f_lh = np.sqrt(s.stix.omega_ci * s.stix.omega_ce) / (2 * np.pi)
-        if abs(s.omega / (2 * np.pi) - f_lh) / f_lh < 0.2:
+        if f_lh > 0 and abs(s.omega / (2 * np.pi) - f_lh) / f_lh < 0.2:
             print(f"[physics warning] f={s.omega/(2*np.pi)/1e6:.3f} MHz is near f_LH≈{f_lh/1e6:.3f} MHz; "
                   "the parallel reference branch is not a full radial H/TG dispersion solution here.")
-        print("[NOTE] The radial eigenmode solves this code's discretized cold-plasma model with radial PML; it is not a full Chen/Arnush H-TG benchmark until boundary/model convergence is checked.")
+        formulation = self.solver.cfg.get("boundary", {}).get("pml_formulation", "legacy_stretched")
+        print(f"[NOTE] The local radial eigenmode uses this code's discretized cold-plasma model and {formulation} boundary; "
+              "it is not a full Chen/Arnush H-TG benchmark until boundary/model convergence is checked.")
         return k_theory, k_sim, err_field

@@ -9,3 +9,4 @@ config_local.yaml
 config_cuda_local.yaml
 convergence_scan.csv
 *.tmp
+probe_optimization_results/

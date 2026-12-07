@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from dataclasses import replace
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -17,7 +18,7 @@ import numpy as np
 import yaml
 
 from diagnostics import Diagnostics
-from main import load_config, save_fields
+from main import load_config, save_fields, save_wave_analysis
 from plasma import configured_theoretical_kz
 from preflight import print_preflight, validate_project_config
 from solver import HeliconSolver, select_dispersion_mode
@@ -35,11 +36,19 @@ COLUMNS = (
     "relative_linear_residual", "phase_fit_reliable", "wave_fit_purity",
     "wave_fit_reflection_ratio", "wave_fit_reason", "radial_eigenmode_local_z_m",
     "elapsed_s", "radial_grid_oscillation", "radial_grid_resolved", "status",
+    "physical_absorbed_power_W", "source_power_W", "net_outward_power_W",
+    "surface_power_balance_defect", "boundary_net_inflow", "power_warning_count",
+    "eigenmode_qep_relative_residual", "boundary_passivity_passed", "boundary_formulation",
+    "absorbing_layer_work_W",
+    "residual_equation_space", "axis_regularization",
+    "kz_driven_field_signed_rad_m", "wave_fit_rank_one_ceiling",
+    "wave_fit_observed_phase_cycles", "physical_validation_established",
 )
 
 SOURCE_FILES = (
-    "solver.py", "discretization.py", "plasma.py", "boundary.py", "background.py", "magnetic_system.py", "magnetic_3d.py", "field_calibration.py", "probe_optimization.py", "double_layer.py",
+    "antenna_sources.py", "preflight.py", "solver.py", "discretization.py", "plasma.py", "boundary.py", "background.py", "magnetic_system.py", "magnetic_3d.py", "field_calibration.py", "probe_optimization.py", "double_layer.py",
     "probe.py", "wave_analysis.py", "diagnostics.py", "main.py", "run_all.py",
+    "domain.py", "energy.py", "quadratic_modes.py",
 )
 
 
@@ -98,6 +107,10 @@ def _save_mode(path: Path, mode: dict[str, Any]) -> None:
         damping_ratio=np.array(mode["damping_ratio"], dtype=float),
         radial_grid_oscillation=np.array(mode.get("radial_grid_oscillation", float("nan")), dtype=float),
         radial_grid_resolved=np.array(mode.get("radial_grid_resolved", False), dtype=bool),
+        qep_relative_residual=np.array(mode.get("qep_relative_residual", float("nan"))),
+        pml_formulation=np.array(mode.get("pml_formulation", "unknown")),
+        axis_regularization=np.array(mode.get("axis_regularization", "legacy")),
+        qep_residual_equation_space=np.array(mode.get("qep_residual_equation_space", "unknown")),
     )
 
 
@@ -112,6 +125,9 @@ def _load_mode(path: Path) -> dict[str, Any]:
             "damping_ratio": float(data["damping_ratio"]),
             "radial_grid_oscillation": float(data["radial_grid_oscillation"]) if "radial_grid_oscillation" in data else float("nan"),
             "radial_grid_resolved": bool(data["radial_grid_resolved"]) if "radial_grid_resolved" in data else False,
+            "qep_relative_residual": float(data["qep_relative_residual"]) if "qep_relative_residual" in data else float("nan"),
+            "pml_formulation": str(data["pml_formulation"].item()) if "pml_formulation" in data else "unknown",
+            "axis_regularization": str(data["axis_regularization"].item()) if "axis_regularization" in data else "legacy",
         }
 
 
@@ -138,13 +154,13 @@ def _plot_summary(rows: list[dict[str, Any]], modes: list[int], path: Path, dpi:
                 marker="x", s=50, label=f"unverified radial mode, m={mode}",
             )
         ax.plot(freq, [r["kz_whistler_asymptote_cm_inv"] for r in sequence],
-                "--", alpha=0.6, label=f"whistler asymptote, m={mode}")
+                "--", alpha=0.6, marker=".", label=f"whistler asymptote, m={mode}")
         accepted = [r for r in sequence if r["phase_fit_reliable"]]
         if accepted:
             ax.scatter([r["frequency_MHz"] for r in accepted],
                        [r["kz_driven_field_phase_cm_inv"] for r in accepted],
                        marker="+", s=55, label=f"accepted field fit, m={mode}")
-    ax.set(xlabel="f, MHz", ylabel=r"Re($k_z$), cm$^{-1}$", title="Helicon FDFD dispersion (mesh quality indicated)")
+    ax.set(xlabel="f, MHz", ylabel=r"$|\mathrm{Re}(k_z)|$, cm$^{-1}$", title="Helicon FDFD dispersion (mesh quality indicated)")
     ax.grid(True, alpha=0.3)
     ax.legend(fontsize=7, ncol=2)
     fig.savefig(path, dpi=dpi, bbox_inches="tight")
@@ -188,6 +204,22 @@ def _result_row(solver: HeliconSolver, selected: dict[str, Any], f: float, m: in
         "radial_grid_oscillation": _finite(selected.get("radial_grid_oscillation", float("nan"))),
         "radial_grid_resolved": bool(selected.get("radial_grid_resolved", False)),
         "status": "ok",
+        "physical_absorbed_power_W": solver.power_budget["physical"]["absorbed_power_W"],
+        "source_power_W": solver.power_budget["physical"]["source_power_W"],
+        "net_outward_power_W": solver.power_budget["physical"]["net_outward_W"],
+        "surface_power_balance_defect": solver.power_budget["physical"]["relative_balance_defect"],
+        "boundary_net_inflow": solver.power_budget["non_pml"]["net_boundary_inflow"],
+        "power_warning_count": len(solver.power_budget["warnings"]),
+        "eigenmode_qep_relative_residual": _finite(selected.get("qep_relative_residual", float("nan"))),
+        "boundary_passivity_passed": solver.power_budget["boundary_passivity_passed"],
+        "boundary_formulation": solver.pml_formulation,
+        "absorbing_layer_work_W": solver.power_budget["full_grid_operator_work"]["combined_absorbing_layer_work_W"],
+        "residual_equation_space": solver.residual_equation_space,
+        "axis_regularization": selected.get("axis_regularization", "legacy"),
+        "kz_driven_field_signed_rad_m": float(field_k) if valid else None,
+        "wave_fit_rank_one_ceiling": solver.kz_wave_diagnostics["rank_one_ceiling"],
+        "wave_fit_observed_phase_cycles": solver.kz_wave_diagnostics["observed_phase_cycles"],
+        "physical_validation_established": False,
     }
 
 
@@ -205,8 +237,6 @@ def main(
     path = Path(config_path).resolve()
     base = load_config(str(path))
     report = validate_project_config(base)
-    print_preflight(report)
-
     frequencies = sorted(set(float(f) for f in base["wave"]["frequencies"]))
     azimuthal_modes = sorted(set(int(m) for m in base["wave"]["m_modes"]))
     if modes is not None:
@@ -223,6 +253,8 @@ def main(
     if not frequencies or not azimuthal_modes:
         raise ValueError("No cases remain after filtering")
 
+    report = replace(report, frequency_count=len(frequencies), mode_count=len(azimuthal_modes))
+    print_preflight(report)
     runs = [(f, m) for f in frequencies for m in azimuthal_modes]
     print("=" * 68)
     print("HELICON FDFD SCAN: vector fields and radial eigenmodes")
@@ -252,7 +284,13 @@ def main(
         mode_path = case_dir / "selected_mode.npz"
         print(f"\n>>> [{count}/{len(runs)}] {tag}", flush=True)
         has_required_fields = not save_fields_enabled or (case_dir / "fields.npz").is_file()
-        if resume and row_path.is_file() and mode_path.is_file() and has_required_fields:
+        expected_plots = ["field_map_vector.png", "radial_profiles.png", "magnetic_field_map.png",
+                          "magnetic_radial_profiles.png", "wave_structure.png", "wave_analysis_diagnostics.png",
+                          "eigenmode_radial_profile.png", "theory_vs_sim.png"]
+        if base["output"].get("scan_extra_plots", True):
+            expected_plots.extend(["absorbed_power.png", "poynting.png", "power_budget.png"])
+        has_required_plots = not plots or all((case_dir / name).is_file() for name in expected_plots)
+        if resume and row_path.is_file() and mode_path.is_file() and has_required_fields and has_required_plots:
             try:
                 record = json.loads(row_path.read_text(encoding="utf-8"))
                 if record.get("fingerprint") == fingerprint and record["row"]["status"] == "ok":
@@ -265,7 +303,15 @@ def main(
             except (KeyError, ValueError, OSError, TypeError) as exc:
                 print(f"[resume] stored case not reusable: {exc}", flush=True)
 
+        # Move the previous attempt as a unit so old fields cannot accompany a new failed fit.
+        if any(case_dir.iterdir()):
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            archive = output.with_name(output.name + "_previous") / stamp / tag
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            case_dir.rename(archive)
+            case_dir.mkdir()
         started = perf_counter()
+        field_stage = None
         try:
             config = yaml.safe_load(yaml.safe_dump(base))
             config["wave"]["frequency"] = frequency
@@ -276,11 +322,51 @@ def main(
                 yaml.safe_dump(config, allow_unicode=True, sort_keys=False), encoding="utf-8"
             )
             solver = HeliconSolver(config)
+            solver.run_fingerprint = fingerprint
             solver.solve()
+            power_budget = solver.energy_budget()
+            _atomic_json(case_dir / "energy_budget.json", power_budget)
+            print(f"[power] physical absorption={power_budget['physical']['absorbed_power_W']:.3e} W; "
+                  f"source={power_budget['physical']['source_power_W']:.3e} W; "
+                  f"net outward={power_budget['physical']['net_outward_W']:.3e} W", flush=True)
+            for warning in power_budget["warnings"]:
+                print(f"[power warning] {warning}", flush=True)
+            solver.check_boundary_passivity(power_budget)
             if save_fields_enabled:
                 save_fields(solver, case_dir)
             solver.compute_wave_structure()
-            candidate_modes = solver.compute_dispersion_modes()
+            wave_report = save_wave_analysis(solver, case_dir)
+            field_stage = {
+                "fingerprint": fingerprint, "status": "field_solved",
+                "numerical_field_converged": bool(solver.converged),
+                "field_archive_saved": save_fields_enabled,
+                "relative_linear_residual": float(solver.relative_residual),
+                "physical_absorbed_power_W": power_budget["physical"]["absorbed_power_W"],
+                "surface_power_balance_defect": power_budget["physical"]["relative_balance_defect"],
+                "source_current_density_A_m2": config["antenna"].get("current_density", 1.0),
+                "magnetic_field_model": solver.background.magnetic_metadata,
+                "phase_fit_reliable": wave_report["accepted"],
+                "wave_fit_purity": wave_report["purity"],
+                "physical_validation_established": False,
+            }
+            _atomic_json(case_dir / "field_result.json", field_stage)
+            if plots:
+                diag = Diagnostics(solver, str(case_dir), base["output"].get("dpi", 160))
+                diag.plot_field_map()
+                diag.plot_radial_profiles()
+                diag.plot_magnetic_field_map()
+                diag.plot_magnetic_profiles()
+                diag.plot_wave_structure()
+                diag.plot_wave_analysis_diagnostics()
+                if base["output"].get("scan_extra_plots", True):
+                    diag.plot_absorbed_power()
+                    diag.plot_poynting()
+                    diag.plot_power_budget()
+            try:
+                candidate_modes = solver.compute_dispersion_modes()
+            finally:
+                if hasattr(solver, "dispersion_diagnostics"):
+                    _atomic_json(case_dir / "radial_solver.json", solver.dispersion_diagnostics)
             k_theory = configured_theoretical_kz(
                 solver.omega,
                 solver.dispersion_reference_n_e,
@@ -311,17 +397,8 @@ def main(
             if solver.double_layer is not None:
                 solver.double_layer.export(case_dir / "prescribed_double_layer.csv")
             if plots:
-                diag = Diagnostics(solver, str(case_dir), base["output"].get("dpi", 160))
-                diag.plot_field_map()
-                diag.plot_radial_profiles()
-                diag.plot_magnetic_field_map()
-                diag.plot_magnetic_profiles()
-                diag.plot_wave_structure()
                 diag.plot_eigenmode_profile(selected)
                 diag.compare_with_theory(selected)
-                if base["output"].get("scan_extra_plots", True):
-                    diag.plot_absorbed_power()
-                    diag.plot_poynting()
             elapsed = perf_counter() - started
             row = _result_row(solver, selected, frequency, mode, elapsed)
             previous[mode] = (selected, frequency)
@@ -339,25 +416,37 @@ def main(
             row = {"frequency_Hz": frequency, "frequency_MHz": frequency / 1e6,
                    "m_mode": mode, "elapsed_s": round(elapsed, 3),
                    "status": f"error: {type(exc).__name__}: {exc}"}
+            if field_stage is not None:
+                row.update({key: value for key, value in field_stage.items()
+                            if key not in ("fingerprint", "status")})
+                row["field_stage_completed"] = True
             _atomic_json(case_dir / "failure.json", {
                 "created_utc": datetime.now(timezone.utc).isoformat(), "fingerprint": fingerprint,
                 "error_type": type(exc).__name__, "message": str(exc),
+                "field_stage_completed": field_stage is not None,
             })
             print(f"[ERROR] {tag}: {type(exc).__name__}: {exc}", flush=True)
+            if field_stage is not None:
+                print(f"[field retained] {tag}: field_result.json and field diagnostics were saved; "
+                      "the overall dispersion calculation is incomplete", flush=True)
         rows.append(row)
         _atomic_csv(output / "dispersion_scan.csv", rows)
         if fail_fast and row["status"] != "ok":
             break
 
+    if not plots or not any(row["status"] == "ok" for row in rows):
+        (output / "dispersion_scan.png").unlink(missing_ok=True)
     if plots:
         _plot_summary(rows, azimuthal_modes, output / "dispersion_scan.png", int(base["output"].get("dpi", 160)))
     success = sum(row["status"] == "ok" for row in rows)
+    field_success = sum(bool(row.get("numerical_field_converged", row["status"] == "ok")) for row in rows)
     _atomic_json(output / "scan_manifest.json", {
         "source_config": path.name,
         "fingerprint": fingerprint,
         "ended_utc": datetime.now(timezone.utc).isoformat(),
         "total_cases": len(rows),
         "successful_cases": success,
+        "field_solved_cases": field_success,
         "failed_cases": len(rows) - success,
         "field_archives_enabled": save_fields_enabled,
         "grid": list(report.grid),
@@ -367,6 +456,7 @@ def main(
     print(f"\n[finished] {success}/{len(rows)} successful; results: {output}")
     print("[NOTE] Radial eigenmodes are local to the reference z slice; the whistler curve is an asymptote.")
     print("[NOTE] Only accepted driven-field fits are included in the numeric dispersion comparison.")
+    print("[NOTE] A successful case means a completed numerical calculation, not established physical validation.")
     return rows
 
 
@@ -383,7 +473,7 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     summary = main(arguments.config, resume=arguments.resume, modes=arguments.modes,
                    frequencies_mhz=arguments.frequencies, dry_run=arguments.dry_run,
-                   save_scan_fields=not arguments.no_fields, plots=not arguments.no_plots,
+                   save_scan_fields=False if arguments.no_fields else None, plots=not arguments.no_plots,
                    fail_fast=arguments.fail_fast)
     if any(row.get("status") != "ok" for row in summary):
         raise SystemExit(1)

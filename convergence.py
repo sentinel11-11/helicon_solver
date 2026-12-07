@@ -50,10 +50,10 @@ def main(config_path: str = "config.yaml", *, meshes: list[str],
         cfg = yaml.safe_load(yaml.safe_dump(original))
         old = original["grid"]
         cfg["grid"]["Nr"], cfg["grid"]["Nz"] = nr, nz
-        cfg["grid"]["pml_r"] = max(1, round(int(old["pml_r"]) * nr / baseline.grid[0]))
-        cfg["grid"]["pml_z"] = max(1, round(int(old["pml_z"]) * nz / baseline.grid[1]))
+        cfg["grid"]["pml_r"] = max(0, round(int(old["pml_r"]) * nr / baseline.grid[0]))
+        cfg["grid"]["pml_z"] = max(0, round(int(old["pml_z"]) * nz / baseline.grid[1]))
         cfg["grid"]["dispersion_Nr"] = max(16, round(int(old.get("dispersion_Nr", baseline.grid[0])) * nr / baseline.grid[0]))
-        cfg["grid"]["dispersion_pml_r"] = max(1, round(int(old.get("dispersion_pml_r", old["pml_r"])) * nr / baseline.grid[0]))
+        cfg["grid"]["dispersion_pml_r"] = max(0, round(int(old.get("dispersion_pml_r", old["pml_r"])) * nr / baseline.grid[0]))
         cfg["wave"]["frequency"] = f
         cfg["wave"]["m_mode"] = m
         validate_project_config(cfg)
@@ -70,7 +70,7 @@ def main(config_path: str = "config.yaml", *, meshes: list[str],
             fit_ok = bool(solver.kz_fit_reliable and np.isfinite(field_k))
         modes = solver.compute_dispersion_modes()
         theory = abs(configured_theoretical_kz(
-            solver.omega, solver.params.n_e, solver.params.B0,
+            solver.omega, solver.dispersion_reference_n_e, solver.dispersion_reference_B0_T,
             solver.cfg["plasma"], solver.cfg.get("solver", {})
         ))
         if previous is None:
@@ -78,10 +78,12 @@ def main(config_path: str = "config.yaml", *, meshes: list[str],
         else:
             selected = select_dispersion_mode(modes, theory, previous_kz=previous["kz"],
                                               frequency_ratio=1.0, previous_mode=previous)
-        delta = None if previous is None else 100 * abs(selected["kz"].real - previous["kz"].real) / max(abs(previous["kz"].real), 1e-30)
+        delta = None if previous is None else 100 * abs(selected["kz"] - previous["kz"]) / max(abs(previous["kz"]), 1e-30)
         convergence_accepted = bool(
             selected.get("radial_grid_resolved", False)
-            and (delta is None or delta <= float(cfg.get("solver", {}).get("convergence_kz_change_percent", 5.0)))
+            and previous is not None and previous.get("radial_grid_resolved", False)
+            and selected.get("continuation_overlap", 0.0) >= float(cfg["solver"].get("convergence_min_overlap", .9))
+            and delta <= float(cfg["solver"].get("convergence_kz_change_percent", 5.0))
         )
         row = {
             "Nr": nr, "Nz": nz, "dispersion_Nr": cfg["grid"]["dispersion_Nr"],
