@@ -32,11 +32,11 @@ def cold_plasma_parallel_p_zero_diagnostic(
                               + Z/(mi*(omega^2+nu_i^2))].
 
     The returned density scale length is a resolution indicator, not a warm
-    plasma resonance width. A local cold model is not regularized by Te.
+    warm-plasma transition width. A local cold model is not regularized by Te.
     """
     values = (omega, n_peak, radius_m, nu_en, nu_in, ion_mass, minimum_cells)
     if not np.all(np.isfinite(np.asarray(values, dtype=float))):
-        raise ValueError("Cold-plasma resonance inputs must be finite")
+        raise ValueError("Cold-plasma P-zero audit inputs must be finite")
     if omega <= 0 or n_peak <= 0 or radius_m <= 0 or ion_mass <= 0:
         raise ValueError("omega, n_peak, radius_m and ion_mass must be positive")
     if nu_en < 0 or nu_in < 0 or minimum_cells <= 0 or int(ion_charge) != ion_charge or ion_charge <= 0:
