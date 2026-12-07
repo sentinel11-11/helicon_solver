@@ -5,6 +5,17 @@ import numpy as np
 from scipy.interpolate import RegularGridInterpolator
 
 
+def _rotation_matrix(angles_deg: np.ndarray) -> np.ndarray:
+    yaw, pitch, roll = np.deg2rad(angles_deg)
+    cz, sz = np.cos(yaw), np.sin(yaw)
+    cy, sy = np.cos(pitch), np.sin(pitch)
+    cx, sx = np.cos(roll), np.sin(roll)
+    rz = np.array(((cz, -sz, 0.0), (sz, cz, 0.0), (0.0, 0.0, 1.0)))
+    ry = np.array(((cy, 0.0, sy), (0.0, 1.0, 0.0), (-sy, 0.0, cy)))
+    rx = np.array(((1.0, 0.0, 0.0), (0.0, cx, -sx), (0.0, sx, cx)))
+    return rz @ ry @ rx
+
+
 class MagneticProbe:
     def __init__(self, n_turns, area, resistance=50.0, capacitance=5e-12):
         self.N = float(n_turns)
@@ -30,6 +41,7 @@ class ThreeAxisProbe:
         self.series_L = np.asarray(c.get("series_inductance_H", [0.0] * 3), dtype=float)
         self.load_R = np.asarray(c.get("load_resistance_ohm", [50.0] * 3), dtype=float)
         self.delay = np.asarray(c.get("delay_s", [0.0] * 3), dtype=float)
+        self.rotation = _rotation_matrix(c.get("orientation_yaw_pitch_roll_deg", [0.0, 0.0, 0.0]))
         self.coupling = np.asarray(c.get("cross_talk", np.eye(3)), dtype=float)
         self.loop_radius = np.sqrt(self.area / np.pi)
         self.calibration_csv = c.get("calibration_csv")
@@ -81,9 +93,8 @@ class ThreeAxisProbe:
         normals = np.array(((np.cos(phi0), np.sin(phi0), 0.0),
                             (-np.sin(phi0), np.cos(phi0), 0.0),
                             (0.0, 0.0, 1.0)))
-        tangent = ((np.array((0.0, 0.0, 1.0)), normals[1]),
-                   (np.array((0.0, 0.0, 1.0)), -normals[0]),
-                   (normals[0], normals[1]))
+        normals = self.rotation @ normals
+        tangent = ((normals[1], normals[2]), (normals[2], normals[0]), (normals[0], normals[1]))
         result = np.zeros(3, dtype=complex)
         m = int(solver.cfg["wave"].get("m_mode", 0))
         theta = np.arange(angles) * 2 * np.pi / angles

@@ -131,7 +131,7 @@ def main(config_path, radial_grids=None, output=None, compare_unscaled=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--config", default="config_passive_10MHz_200x800.yaml")
+    parser.add_argument("--config", default="config.yaml")
     parser.add_argument("--nr", type=int, nargs="+")
     parser.add_argument("--output")
     parser.add_argument("--compare-unscaled", action="store_true")

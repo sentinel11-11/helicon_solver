@@ -60,6 +60,10 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
     axial_pml = int(g["pml_z"])
     if not (0 <= radial_pml < nr // 2 and 0 <= axial_pml < nz // 2):
         raise ValueError("PML cell counts exceed the allowed grid dimensions")
+    modal_nr = int(g.get("dispersion_Nr", nr))
+    modal_layer = int(g.get("dispersion_pml_r", max(4, round(radial_pml * modal_nr / nr))))
+    if modal_nr < 16 or not 0 <= modal_layer < modal_nr // 2 or extent * (1 - modal_layer / modal_nr) <= a:
+        raise ValueError("Invalid radial eigenmode grid or absorber overlapping the plasma")
     if extent * (1.0 - radial_pml / nr) <= a:
         raise ValueError("The radial PML overlaps the plasma radius")
     frequencies = w.get("frequencies") or ([w["frequency"]] if "frequency" in w else [])

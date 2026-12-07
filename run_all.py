@@ -46,7 +46,7 @@ COLUMNS = (
 )
 
 SOURCE_FILES = (
-    "solver.py", "discretization.py", "plasma.py", "boundary.py", "background.py", "magnetic_system.py", "magnetic_3d.py", "field_calibration.py", "probe_optimization.py", "double_layer.py",
+    "antenna_sources.py", "preflight.py", "solver.py", "discretization.py", "plasma.py", "boundary.py", "background.py", "magnetic_system.py", "magnetic_3d.py", "field_calibration.py", "probe_optimization.py", "double_layer.py",
     "probe.py", "wave_analysis.py", "diagnostics.py", "main.py", "run_all.py",
     "domain.py", "energy.py", "quadratic_modes.py",
 )
@@ -284,7 +284,13 @@ def main(
         mode_path = case_dir / "selected_mode.npz"
         print(f"\n>>> [{count}/{len(runs)}] {tag}", flush=True)
         has_required_fields = not save_fields_enabled or (case_dir / "fields.npz").is_file()
-        if resume and row_path.is_file() and mode_path.is_file() and has_required_fields:
+        expected_plots = ["field_map_vector.png", "radial_profiles.png", "magnetic_field_map.png",
+                          "magnetic_radial_profiles.png", "wave_structure.png", "wave_analysis_diagnostics.png",
+                          "eigenmode_radial_profile.png", "theory_vs_sim.png"]
+        if base["output"].get("scan_extra_plots", True):
+            expected_plots.extend(["absorbed_power.png", "poynting.png", "power_budget.png"])
+        has_required_plots = not plots or all((case_dir / name).is_file() for name in expected_plots)
+        if resume and row_path.is_file() and mode_path.is_file() and has_required_fields and has_required_plots:
             try:
                 record = json.loads(row_path.read_text(encoding="utf-8"))
                 if record.get("fingerprint") == fingerprint and record["row"]["status"] == "ok":
@@ -297,6 +303,13 @@ def main(
             except (KeyError, ValueError, OSError, TypeError) as exc:
                 print(f"[resume] stored case not reusable: {exc}", flush=True)
 
+        # Move the previous attempt as a unit so old fields cannot accompany a new failed fit.
+        if any(case_dir.iterdir()):
+            stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+            archive = output.with_name(output.name + "_previous") / stamp / tag
+            archive.parent.mkdir(parents=True, exist_ok=True)
+            case_dir.rename(archive)
+            case_dir.mkdir()
         started = perf_counter()
         field_stage = None
         try:
@@ -330,6 +343,8 @@ def main(
                 "relative_linear_residual": float(solver.relative_residual),
                 "physical_absorbed_power_W": power_budget["physical"]["absorbed_power_W"],
                 "surface_power_balance_defect": power_budget["physical"]["relative_balance_defect"],
+                "source_current_density_A_m2": config["antenna"].get("current_density", 1.0),
+                "magnetic_field_model": solver.background.magnetic_metadata,
                 "phase_fit_reliable": wave_report["accepted"],
                 "wave_fit_purity": wave_report["purity"],
                 "physical_validation_established": False,
@@ -419,6 +434,8 @@ def main(
         if fail_fast and row["status"] != "ok":
             break
 
+    if not plots or not any(row["status"] == "ok" for row in rows):
+        (output / "dispersion_scan.png").unlink(missing_ok=True)
     if plots:
         _plot_summary(rows, azimuthal_modes, output / "dispersion_scan.png", int(base["output"].get("dpi", 160)))
     success = sum(row["status"] == "ok" for row in rows)
@@ -456,7 +473,7 @@ if __name__ == "__main__":
     arguments = parser.parse_args()
     summary = main(arguments.config, resume=arguments.resume, modes=arguments.modes,
                    frequencies_mhz=arguments.frequencies, dry_run=arguments.dry_run,
-                   save_scan_fields=not arguments.no_fields, plots=not arguments.no_plots,
+                   save_scan_fields=False if arguments.no_fields else None, plots=not arguments.no_plots,
                    fail_fast=arguments.fail_fast)
     if any(row.get("status") != "ok" for row in summary):
         raise SystemExit(1)

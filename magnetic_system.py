@@ -137,7 +137,7 @@ def _magnet_sources(magnets: dict[str, Any], domain_length: float) -> tuple[np.n
 
     moment_scale = (remanence / mu_0) * side * side * length / segments
     z_center = float(magnets.get("z_center_m", 0.5 * domain_length))
-    source_z = z_center + np.linspace(-0.5 * length, 0.5 * length, segments)
+    source_z = z_center + length * ((np.arange(segments) + 0.5) / segments - 0.5)
     source_positions = []
     source_moments = []
     for center, angle, polarity in zip(centers, angles, polarities):
@@ -240,9 +240,10 @@ def build_magnetic_field(r: np.ndarray, z: np.ndarray, R: np.ndarray, Z: np.ndar
 
 
 def build_magnetic_field_3d(x: np.ndarray, y: np.ndarray, z: np.ndarray,
-                             spec: dict[str, Any], target_b0: float) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
+                             spec: dict[str, Any], target_b0: float, *, domain_length: float | None = None) -> tuple[np.ndarray, np.ndarray, np.ndarray, dict[str, Any]]:
     x, y, z = np.broadcast_arrays(np.asarray(x, dtype=float), np.asarray(y, dtype=float), np.asarray(z, dtype=float))
-    domain_length = float(np.max(z) - np.min(z))
+    if domain_length is None:
+        domain_length = float(np.max(z) - np.min(z))
     if domain_length <= 0:
         raise ValueError("The 3-D magnetic-field grid must span a positive axial length")
     rho = np.hypot(x, y)

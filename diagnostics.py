@@ -358,6 +358,8 @@ class Diagnostics:
         s = self.solver
         from plasma import configured_theoretical_kz
         from solver import select_dispersion_mode
+        if k_eigenmode is None:
+            modes = s.compute_dispersion_modes()
         n_reference = float(getattr(s, "dispersion_reference_n_e", s.params.n_e))
         b_reference = float(getattr(s, "dispersion_reference_B0_T", s.params.B0))
         k_theory = configured_theoretical_kz(
@@ -367,8 +369,8 @@ class Diagnostics:
         k_sim, _ = s.compute_wave_structure()
         quality = float(getattr(s, "kz_fit_quality", 0.0))
         if k_eigenmode is None:
-            modes = s.compute_dispersion_modes()
-            k_eigenmode = select_dispersion_mode(modes, abs(k_theory))
+            k_eigenmode = select_dispersion_mode(modes, abs(k_theory),
+                require_resolved=s.cfg.get("solver", {}).get("strict_radial_validation", False))
         eigen_resolved = bool(k_eigenmode.get("radial_grid_resolved", False)) if isinstance(k_eigenmode, dict) else False
         eigen_roughness = float(k_eigenmode.get("radial_grid_oscillation", float("nan"))) if isinstance(k_eigenmode, dict) else float("nan")
         k_eigenmode = k_eigenmode["kz"] if isinstance(k_eigenmode, dict) else complex(k_eigenmode)
@@ -408,7 +410,7 @@ class Diagnostics:
         if np.isfinite(err_field):
             print(f"[field-fit delta vs asymptote] {err_field:.2f}% (source-driven field may contain several modes)")
         f_lh = np.sqrt(s.stix.omega_ci * s.stix.omega_ce) / (2 * np.pi)
-        if abs(s.omega / (2 * np.pi) - f_lh) / f_lh < 0.2:
+        if f_lh > 0 and abs(s.omega / (2 * np.pi) - f_lh) / f_lh < 0.2:
             print(f"[physics warning] f={s.omega/(2*np.pi)/1e6:.3f} MHz is near f_LH≈{f_lh/1e6:.3f} MHz; "
                   "the parallel reference branch is not a full radial H/TG dispersion solution here.")
         formulation = self.solver.cfg.get("boundary", {}).get("pml_formulation", "legacy_stretched")

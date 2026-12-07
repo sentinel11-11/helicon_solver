@@ -453,8 +453,8 @@ class HeliconSolver:
             + np.gradient(jz, self.z, axis=1, edge_order=2)
         )
         mask = self.physical_domain_mask()
-        numerator = np.linalg.norm(divergence[mask]) * max(self.dr, self.dz)
-        denominator = np.linalg.norm(source) * max(self.dr, self.dz, 1e-30)
+        numerator = np.linalg.norm(divergence[mask])
+        denominator = np.linalg.norm(np.stack((jr[mask], jphi[mask], jz[mask])))
         return float(numerator / max(denominator, 1e-30))
 
     def solve(self):
@@ -464,7 +464,7 @@ class HeliconSolver:
         J = self._build_source()
         self.source_current = J
         self.source_divergence = self.source_divergence_quality(J)
-        print(f"[source] normalized div(J)={self.source_divergence:.3e}")
+        print(f"[source] centered-difference ||div J||/||J|| [1/m]={self.source_divergence:.3e}")
         if hasattr(self,'source_discrete_charge_defect'):
             print(f"[closed-loop source] compatible charge defect={self.source_discrete_charge_defect:.3e}")
         b = -1j * self.omega * mu_0 * J

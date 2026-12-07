@@ -60,7 +60,8 @@ def _predict(config: dict[str, Any], measurements: dict[str, np.ndarray]) -> tup
     x = measurements["r_m"]
     y = np.zeros_like(x)
     z = measurements["z_m"]
-    bx, _, bz, _ = build_magnetic_field_3d(x, y, z, field_spec, float(config["plasma"]["B0"]))
+    bx, _, bz, _ = build_magnetic_field_3d(x, y, z, field_spec, float(config["plasma"]["B0"]),
+                                        domain_length=float(config["plasma"]["length"]))
     return bz, bx if "B_r_T" in measurements else None
 
 

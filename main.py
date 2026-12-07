@@ -129,8 +129,8 @@ def main(config_path="config.yaml", *, dry_run=False):
         writer = csv.DictWriter(f, fieldnames=keys)
         writer.writeheader()
         writer.writerows({key: row[key] for key in keys} for row in scan)
-    diagnostics.compare_with_theory()
     save_fields(solver, output)
+    diagnostics.compare_with_theory()
     metadata = {
         "model": "cold_plasma_2p5d_local_gyrotropic_maxwell",
         "frequency_Hz": float(config["wave"]["frequency"]),

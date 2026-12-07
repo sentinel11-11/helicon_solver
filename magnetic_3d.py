@@ -26,7 +26,7 @@ def main(config_path: str = "config.yaml", output_path: str | None = None) -> Pa
     z = np.linspace(0.0, length, nz)
     X, Y, Z = np.meshgrid(x, y, z, indexing="ij")
     bx, by, bz, metadata = build_magnetic_field_3d(
-        X, Y, Z, config["plasma"]["magnetic_field"], float(domain["B0"])
+        X, Y, Z, config["plasma"]["magnetic_field"], float(domain["B0"]), domain_length=length
     )
     divergence = cartesian_divergence(x, y, z, bx, by, bz)
     if output_path is None:

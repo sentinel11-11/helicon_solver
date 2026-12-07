@@ -35,7 +35,7 @@ class FieldSnapshot:
 
     def center_field(self, r0: float, z0: float) -> np.ndarray:
         point = np.array([[r0, z0]], dtype=float)
-        return np.array([float(interp(point)[0]) for interp in self._interpolators], dtype=complex)
+        return np.array([interp(point)[0] for interp in self._interpolators], dtype=complex)
 
 
 def _load_cases(root: Path, frequencies: list[float] | None, modes: list[int] | None) -> list[FieldSnapshot]:
@@ -66,24 +66,16 @@ def _probe_config(base: dict[str, Any], turns: np.ndarray, areas: np.ndarray) ->
     return config
 
 
-def _rotation_matrix(angles_deg: np.ndarray) -> np.ndarray:
-    yaw, pitch, roll = np.deg2rad(angles_deg)
-    cz, sz = np.cos(yaw), np.sin(yaw)
-    cy, sy = np.cos(pitch), np.sin(pitch)
-    cx, sx = np.cos(roll), np.sin(roll)
-    rz = np.array(((cz, -sz, 0.0), (sz, cz, 0.0), (0.0, 0.0, 1.0)))
-    ry = np.array(((cy, 0.0, sy), (0.0, 1.0, 0.0), (-sy, 0.0, cy)))
-    rx = np.array(((1.0, 0.0, 0.0), (0.0, cx, -sx), (0.0, sx, cx)))
-    return rz @ ry @ rx
-
-
 def _evaluate(design: np.ndarray, base_probe: dict[str, Any], cases: list[FieldSnapshot],
               positions: list[tuple[float, float]], settings: dict[str, Any], robust: dict[str, Any] | None = None) -> dict[str, float]:
     turns = np.asarray(design[:3], dtype=float)
-    areas = np.asarray(design[3:], dtype=float)
-    orientation = np.asarray(design[6:9], dtype=float) if len(design) >= 9 else np.zeros(3)
-    rotation = _rotation_matrix(orientation)
-    probe = ThreeAxisProbe(_probe_config(base_probe, turns, areas))
+    areas = np.asarray(design[3:6], dtype=float)
+    orientation = np.asarray(design[6:9] if len(design) >= 9 else
+                             base_probe.get("orientation_yaw_pitch_roll_deg", [0, 0, 0]), dtype=float)
+    probe_config = _probe_config(base_probe, turns, areas)
+    probe_config["orientation_yaw_pitch_roll_deg"] = orientation.tolist()
+    probe = ThreeAxisProbe(probe_config)
+    rotation = probe.rotation
     robust = robust or {}
     field_scales = [float(value) for value in robust.get("field_scales", [1.0])]
     noise_scales = [float(value) for value in robust.get("noise_scales", [1.0])]
@@ -98,14 +90,14 @@ def _evaluate(design: np.ndarray, base_probe: dict[str, Any], cases: list[FieldS
     spatial_error = []
     scenario_scores = []
     for case in cases:
-        matrix = probe.transfer_matrix(case.frequency_hz) @ rotation
+        matrix = probe.transfer_matrix(case.frequency_hz)
         singular = np.linalg.svd(matrix, compute_uv=False)
         min_singular.append(float(np.min(singular)))
         condition.append(float(np.linalg.cond(matrix)))
         diagonal = np.diag(np.diag(matrix))
         cross_talk.append(float(np.linalg.norm(matrix - diagonal) / max(np.linalg.norm(diagonal), 1e-30)))
         for r0, z0 in positions:
-            averaged = rotation @ probe.area_averaged_field(case, r0, z0, rings=rings, angles=angles)
+            averaged = probe.area_averaged_field(case, r0, z0, rings=rings, angles=angles)
             center = rotation @ case.center_field(r0, z0)
             spatial_error.append(float(np.linalg.norm(averaged - center) / max(np.linalg.norm(center), 1e-30)))
             for field_scale in field_scales:
@@ -126,9 +118,12 @@ def _evaluate(design: np.ndarray, base_probe: dict[str, Any], cases: list[FieldS
 
 def optimize(config_path: str = "probe_optimization.yaml") -> dict[str, Any]:
     config = yaml.safe_load(Path(config_path).read_text(encoding="utf-8-sig"))
-    cases = _load_cases(Path(config["fields_root"]), config.get("frequencies_Hz"), config.get("modes"))
+    config_dir = Path(config_path).resolve().parent
+    cases = _load_cases(config_dir / config["fields_root"], config.get("frequencies_Hz"), config.get("modes"))
     positions = [(float(item["r_m"]), float(item["z_m"])) for item in config["positions"]]
-    probe_config = config["probe"]
+    probe_config = dict(config["probe"])
+    if probe_config.get("calibration_csv"):
+        raise ValueError("A fixed measured transfer matrix cannot predict changes in coil turns and area")
     bounds_cfg = config["bounds"]
     bounds = [tuple(map(float, bounds_cfg["turns"])), tuple(map(float, bounds_cfg["turns"])),
               tuple(map(float, bounds_cfg["turns"])), tuple(map(float, bounds_cfg["area_m2"])),
@@ -146,14 +141,15 @@ def optimize(config_path: str = "probe_optimization.yaml") -> dict[str, Any]:
         popsize=int(config.get("optimizer", {}).get("popsize", 6)),
         seed=int(config.get("optimizer", {}).get("seed", 1234)),
         polish=bool(config.get("optimizer", {}).get("polish", True)),
+        integrality=[True] * 3 + [False] * (len(bounds) - 3),
         workers=1,
     )
     metrics = _evaluate(result.x, probe_config, cases, positions, settings, robust)
-    output_dir = Path(config.get("output_dir", "probe_optimization_results"))
+    output_dir = config_dir / config.get("output_dir", "probe_optimization_results")
     output_dir.mkdir(parents=True, exist_ok=True)
     best = dict(probe_config)
-    best["turns"] = result.x[:3].tolist()
-    best["area_m2"] = result.x[3:].tolist()
+    best["turns"] = result.x[:3].astype(int).tolist()
+    best["area_m2"] = result.x[3:6].tolist()
     if optimize_orientation:
         best["orientation_yaw_pitch_roll_deg"] = result.x[6:9].tolist()
     (output_dir / "best_probe.yaml").write_text(yaml.safe_dump(best, sort_keys=False), encoding="utf-8")
