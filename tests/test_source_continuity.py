@@ -34,6 +34,32 @@ class SourceContinuityTests(unittest.TestCase):
         self.assertLess(charge_defect, 1e-12)
         self.assertLess(measured, 1e-10)
 
+    def test_axial_current_direction_reverses_all_components(self):
+        r = (np.arange(24) + 0.5) * 1.0e-3
+        z = np.arange(121) * 1.0e-3
+        common = {
+            "r": r, "z": z, "radius": 0.020, "width": 0.002,
+            "z_start": 0.030, "length": 0.080, "current_density": 1.0,
+            "m": 1, "handedness": "right", "end_smoothing": 0.006,
+            "axial_order": 1,
+        }
+        forward, forward_defect = closed_half_helix(**common, axial_direction=1)
+        reverse, reverse_defect = closed_half_helix(**common, axial_direction=-1)
+        for forward_component, reverse_component in zip(forward, reverse):
+            np.testing.assert_allclose(reverse_component, -forward_component)
+        self.assertLess(forward_defect, 1e-12)
+        self.assertLess(reverse_defect, 1e-12)
+
+    def test_invalid_axial_current_direction_is_rejected(self):
+        r = (np.arange(24) + 0.5) * 1.0e-3
+        z = np.arange(121) * 1.0e-3
+        with self.assertRaises(ValueError):
+            closed_half_helix(
+                r=r, z=z, radius=0.020, width=0.002,
+                z_start=0.030, length=0.080, current_density=1.0,
+                m=1, handedness="right", axial_direction=0,
+            )
+
     def test_compatible_divergence_matches_source_derivative_identity(self):
         nr, nz = 24, 37
         dr, dz = 0.002, 0.003
