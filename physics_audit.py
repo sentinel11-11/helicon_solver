@@ -27,6 +27,7 @@ def cold_plasma_parallel_p_zero_diagnostic(
     minimum_cells: float = 6.0,
     edge_scale_length_m: float | None = None,
     radial_limit_m: float | None = None,
+    minimum_pml_clearance_cells: float = 6.0,
     temperature_eV: float | None = None,
     B0: float | None = None,
 ) -> dict:
@@ -45,7 +46,8 @@ def cold_plasma_parallel_p_zero_diagnostic(
     a measured PLM-M value.
     """
     optional = [value for value in (
-        edge_scale_length_m, radial_limit_m, temperature_eV, B0
+        edge_scale_length_m, radial_limit_m, minimum_pml_clearance_cells,
+        temperature_eV, B0
     ) if value is not None]
     values = (omega, n_peak, radius_m, nu_en, nu_in, ion_mass, minimum_cells, *optional)
     if not np.all(np.isfinite(np.asarray(values, dtype=float))):
@@ -57,6 +59,8 @@ def cold_plasma_parallel_p_zero_diagnostic(
         raise ValueError("Invalid collision rate, ion charge or resolution threshold")
     if radial_limit_m is not None and radial_limit_m <= 0:
         raise ValueError("radial_limit_m must be positive")
+    if minimum_pml_clearance_cells <= 0:
+        raise ValueError("minimum_pml_clearance_cells must be positive")
     if temperature_eV is not None and temperature_eV < 0:
         raise ValueError("temperature_eV must be nonnegative")
     if B0 is not None and B0 < 0:
@@ -85,6 +89,10 @@ def cold_plasma_parallel_p_zero_diagnostic(
         "minimum_cells_required": float(minimum_cells),
         "radial_limit_m": float(radial_limit_m) if radial_limit_m is not None else None,
         "p_zero_inside_radial_limit": None,
+        "p_zero_to_radial_pml_clearance_m": None,
+        "p_zero_to_radial_pml_clearance_cells": None,
+        "p_zero_has_pml_clearance": None,
+        "minimum_pml_clearance_cells": float(minimum_pml_clearance_cells),
         "resolved": True,
         "temperature_used_in_dielectric": False,
     }
@@ -149,7 +157,16 @@ def cold_plasma_parallel_p_zero_diagnostic(
         float(scale_length) if scale_length is not None else None
     )
     if radial_limit_m is not None:
-        result["p_zero_inside_radial_limit"] = bool(r_critical < radial_limit_m)
+        clearance = float(radial_limit_m - r_critical)
+        result["p_zero_inside_radial_limit"] = bool(clearance > 0.0)
+        result["p_zero_to_radial_pml_clearance_m"] = clearance
+        clearance_spacing = driven_dr_m if driven_dr_m is not None else eigen_dr_m
+        if clearance_spacing is not None:
+            clearance_cells = clearance / float(clearance_spacing)
+            result["p_zero_to_radial_pml_clearance_cells"] = float(clearance_cells)
+            result["p_zero_has_pml_clearance"] = bool(
+                clearance_cells >= minimum_pml_clearance_cells
+            )
     if scale_length is None:
         result["resolved"] = False
         return result
@@ -163,7 +180,10 @@ def cold_plasma_parallel_p_zero_diagnostic(
             result[key] = float(scale_length / spacing)
     counts = [result[key] for key in ("driven_cells_per_scale", "eigenmode_cells_per_scale")
               if result[key] is not None]
-    inside_domain = result["p_zero_inside_radial_limit"] is not False
+    inside_domain = (
+        result["p_zero_inside_radial_limit"] is not False
+        and result["p_zero_has_pml_clearance"] is not False
+    )
     result["resolved"] = bool(counts and min(counts) >= minimum_cells and inside_domain)
 
     # These are scale comparisons only. They are not a warm/kinetic correction
