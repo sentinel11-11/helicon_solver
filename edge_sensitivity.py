@@ -162,11 +162,12 @@ def run(config_path, widths_mm, output_path, radial_points=2400):
         scale = item.get("density_scale_length_m")
         cells = item.get("driven_cells_per_scale")
         inside = item.get("p_zero_inside_radial_limit")
+        rcrit_text = "n/a" if rcrit is None else f"{rcrit*1000:.3f} mm"
+        scale_text = "n/a" if scale is None else f"{scale*1000:.3g} mm"
+        cells_text = "n/a" if cells is None else f"{cells:.2f}"
         print(
-            f"[edge] {item['case']}: r(Re(P)=0)="
-            f"{'n/a' if rcrit is None else f'{rcrit*1000:.3f} mm'}, "
-            f"L_n={'n/a' if scale is None else f'{scale*1000:.3g} mm'}, "
-            f"cells/L_n={'n/a' if cells is None else f'{cells:.2f}'}, "
+            f"[edge] {item['case']}: r(Re(P)=0)={rcrit_text}, "
+            f"L_n={scale_text}, cells/L_n={cells_text}, "
             f"inside_non_PML={inside}"
         )
 
@@ -185,6 +186,6 @@ if __name__ == "__main__":
     parser.add_argument("--radial-points", type=int, default=2400)
     args = parser.parse_args()
     widths = [float(value) for value in args.widths_mm.split(",") if value.strip()]
-    if not widths or any(value <= 0 for value in widths):
+    if not widths or any(not np.isfinite(value) or value <= 0 for value in widths):
         raise SystemExit("--widths-mm must contain positive comma-separated values")
     run(args.config, widths, args.output, radial_points=args.radial_points)
