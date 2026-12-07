@@ -251,7 +251,7 @@ class Diagnostics:
         r_plot = r_mode[:radial_count]
         profiles = [np.abs(np.asarray(mode[key])[:radial_count]) for key in ("Er", "Ephi", "Ez")]
         common_peak = max(max(float(np.max(values)) for values in profiles), np.finfo(float).tiny)
-        for values, label in zip(profiles, (r"$|E_r|$", r"$|E_\\phi|$", r"$|E_z|$")):
+        for values, label in zip(profiles, (r"$|E_r|$", r"$|E_\phi|$", r"$|E_z|$")):
             ax.plot(r_plot * 100, values / common_peak, label=label)
         if radial_pml:
             ax.axvline((s.r_extent - radial_pml * dr_mode) * 100, color="cyan",
