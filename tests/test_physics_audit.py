@@ -17,7 +17,8 @@ class ColdPlasmaResonanceAuditTests(unittest.TestCase):
             nu_en=nu, ion_mass=6.633430378684477e-26,
             driven_dr_m=0.0525 / 240, eigen_dr_m=0.0525 / 240,
         )
-        expected = epsilon_0 * electron_mass * (omega**2 + nu**2) / elementary_charge**2
+        ion_mass = 6.633430378684477e-26
+        expected = epsilon_0 / (elementary_charge**2 * (1.0 / (electron_mass * (omega**2 + nu**2)) + 1.0 / (ion_mass * omega**2)))
         self.assertAlmostEqual(result["critical_density_m3"] / expected, 1.0, places=10)
         self.assertEqual(result["status"], "continuous_crossing")
         self.assertFalse(result["resolved"])
@@ -27,7 +28,7 @@ class ColdPlasmaResonanceAuditTests(unittest.TestCase):
 
     def test_no_resonance_when_critical_density_exceeds_peak(self):
         result = cold_plasma_parallel_resonance_diagnostic(
-            omega=2.0 * np.pi * 1e6, n_peak=1e12, radius_m=0.035,
+            omega=2.0 * np.pi * 100e6, n_peak=1e12, radius_m=0.035,
             profile="parabolic", nu_en=0.0,
         )
         self.assertEqual(result["status"], "no_crossing")
