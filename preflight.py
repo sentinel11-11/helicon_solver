@@ -176,7 +176,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             if edge_audit["status"] == "continuous_crossing" and not edge_audit["resolved"]:
                 warnings.append(
                     f"Cold-plasma Re(P)=0 dielectric-zero transition at f={float(frequency)/1e6:g} MHz, "
-                    f"r={edge_audit['resonance_radius_m']*100:.6f} cm; "
+                    f"r={edge_audit['p_zero_radius_m']*100:.6f} cm; "
                     f"density scale length={edge_audit['density_scale_length_m']:.3e} m, "
                     f"only {edge_audit['driven_cells_per_scale']:.3e} driven-grid cells "
                     f"and {edge_audit['eigenmode_cells_per_scale']:.3e} eigen-grid cells "
