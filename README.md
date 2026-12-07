@@ -59,3 +59,17 @@ regularize the cold model, and the warning does not make the fields physical.
 Radial field, magnetic-field and eigenmode profile plots now omit the radial
 absorbing layer so that absorber-edge features are not presented as physical
 plasma profiles. The plasma edge and absorber start remain distinguishable.
+
+
+## Discrete RF-source continuity diagnostic
+
+The RF source divergence check now uses the same negative-transpose derivative
+operators as the Maxwell curl pair. The previous diagnostic used
+`numpy.gradient`, which is a different stencil from the compatible closed
+half-helix source construction and could report a nonzero divergence for a
+source that is charge-conserving in the solver's discrete equations.
+
+The revised quantity is still `||div J||/||J||` and has units of inverse
+length. It is a discrete compatibility check, not a proof that the idealized
+antenna matches the physical feed, sheath, conductor impedance or voltage
+distribution.
