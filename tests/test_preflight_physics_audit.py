@@ -15,6 +15,14 @@ class PreflightPhysicsAuditTests(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn("10 MHz", warnings[0])
         self.assertIn("density scale length", warnings[0])
+        self.assertTrue(any("axisymmetric (m=0) magnetic-field contribution cancels by symmetry" in item
+                            for item in report.warnings))
+        self.assertTrue(any("one scalar MagneticProbe transfer function" in item
+                            for item in report.warnings))
+        self.assertTrue(any("not a calibrated PLM-M feed current" in item
+                            for item in report.warnings))
+        self.assertTrue(any("local slice at solver.dispersion_z_m" in item
+                            for item in report.warnings))
 
 
 if __name__ == "__main__":
