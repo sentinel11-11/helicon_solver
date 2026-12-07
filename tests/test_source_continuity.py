@@ -18,7 +18,7 @@ class SourceContinuityTests(unittest.TestCase):
             r=r, z=z, radius=0.020, width=0.002,
             z_start=0.030, length=0.080, current_density=1.0,
             m=m, handedness="right", end_smoothing=0.006,
-            axial_order=2,
+            axial_order=1,
         )
         solver = HeliconSolver.__new__(HeliconSolver)
         solver.Nr, solver.Nz = nr, nz
@@ -26,7 +26,7 @@ class SourceContinuityTests(unittest.TestCase):
         solver.r = r
         solver.cfg = {
             "wave": {"m_mode": m},
-            "solver": {"radial_derivative_order": 2, "axial_derivative_order": 2},
+            "solver": {"radial_derivative_order": 2, "axial_derivative_order": 1},
         }
         solver.physical_domain_mask = lambda: np.ones((nr, nz), dtype=bool)
         source = np.concatenate([field.ravel() for field in fields])
