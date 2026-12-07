@@ -92,10 +92,23 @@ The diagnostic script uses the following default test values:
 \]
 
 These are numerical sensitivity points only, not a measured or recommended
-physical range. For the present radial domain, the 2 mm case places the
-cold-model \(\operatorname{Re}(P)=0\) crossing outside the non-PML region;
-a wider tail therefore requires a larger radial domain before it can be
-meaningfully examined.
+physical range. With the current \(\Delta r=0.21875\) mm and radial PML
+starting at 50.75 mm:
+
+| \(\delta\) | \(r[\operatorname{Re}(P)=0]\) | Cells per density scale | Cells from transition to PML |
+|---:|---:|---:|---:|
+| 0.25 mm | 37.08 mm | 1.14 | 62.49 |
+| 0.50 mm | 39.51 mm | 2.29 | 51.40 |
+| 1.00 mm | 44.70 mm | 4.57 | 27.66 |
+| 1.40 mm | 49.04 mm | 6.40 | 7.81 |
+| 1.50 mm | 50.15 mm | 6.86 | 2.76 |
+| 2.00 mm | 55.75 mm | 9.14 | outside non-PML region |
+
+The 1.4 mm case passes the simple six-cell scale and six-cell PML-clearance
+screens, but its Debye length is still about 8.2 times the exponential
+gradient scale. Thus numerical resolution does not establish physical
+validity. The 1.5 mm case is too close to the absorber, and the 2 mm case
+places the transition outside the non-PML region.
 
 Run from the repository root:
 
