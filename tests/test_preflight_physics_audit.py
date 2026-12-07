@@ -10,6 +10,8 @@ class PreflightPhysicsAuditTests(unittest.TestCase):
     def test_preflight_reports_unresolved_parallel_dielectric_zero(self):
         config_path = Path(__file__).resolve().parents[1] / "config.yaml"
         config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
+        # This test targets the plasma audit, not the antenna's axial placement.
+        config["antenna"]["z_position"] = 0.507
         report = validate_project_config(config)
         warnings = [message for message in report.warnings if "Re(P)=0 dielectric-zero transition" in message]
         self.assertEqual(len(warnings), 1)
