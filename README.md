@@ -73,3 +73,36 @@ The revised quantity is still `||div J||/||J||` and has units of inverse
 length. It is a discrete compatibility check, not a proof that the idealized
 antenna matches the physical feed, sheath, conductor impedance or voltage
 distribution.
+
+
+## Limits of the PLM-M magnetic and probe models
+
+The 2-D RF solver retains only an axisymmetric equilibrium magnetic field and
+solves one azimuthal RF harmonic at a time. It cannot represent the discrete
+3-D cusp field or coupling between azimuthal harmonics caused by the magnets.
+For the configured eight equally spaced magnets with alternating polarities,
+the axisymmetric (m=0) average of the magnet contribution cancels by symmetry.
+The 2-D calculation therefore does not include that discrete magnet field;
+the normalized solenoid field remains the principal equilibrium contribution.
+A measured axisymmetric field map can support an axisymmetric approximation,
+but retaining the discrete cusp requires a 3-D or coupled-harmonic RF solver.
+
+The current magnet field is represented by axial point-dipole segments, not
+uniformly magnetized finite rectangular prisms. Since the assumed magnet inner
+face is close to the plasma edge, this approximation is not validated for
+near-field gradients. Use measured B(r,z) data or a finite-volume cuboid
+magnet model before interpreting the edge field.
+
+The default `main.py` probe scan uses one scalar `MagneticProbe` transfer
+function separately on each magnetic-field component. The separate
+`ThreeAxisProbe` model supports per-axis electrical parameters, orientation,
+cross-talk and a measured transfer matrix, but it must be enabled explicitly
+with `probe_3axis.enabled: true`. The probe optimizer uses idealized loop
+geometry and a configurable noise level; absolute voltages and SNR are not
+experimental predictions until the antenna current/feed and probe transfer
+matrix are calibrated.
+
+The radial eigenmode calculation is a local slice at
+`solver.dispersion_z_m`. For an axially varying magnetic field it is not a
+global propagation solution; local modes should be evaluated at several z
+positions and compared with the driven 2-D field.
