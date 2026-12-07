@@ -477,7 +477,7 @@ class HeliconSolver:
         J = self._build_source()
         self.source_current = J
         self.source_divergence = self.source_divergence_quality(J)
-        print(f"[source] centered-difference ||div J||/||J|| [1/m]={self.source_divergence:.3e}")
+        print(f"[source] Maxwell-compatible ||div J||/||J|| [1/m]={self.source_divergence:.3e}")
         if hasattr(self,'source_discrete_charge_defect'):
             print(f"[closed-loop source] compatible charge defect={self.source_discrete_charge_defect:.3e}")
         b = -1j * self.omega * mu_0 * J
