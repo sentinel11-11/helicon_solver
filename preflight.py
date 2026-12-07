@@ -143,7 +143,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
 
     # Match the constrained m=+/-1 Galerkin system used by the field solver.
     unknowns = 3 * nr * nz
-    if axis_method == "coupled_m1" and any(abs(int(mode)) == 1 for mode in modes):
+    if axis_method == "coupled_m1" and modes and all(abs(int(mode)) == 1 for mode in modes):
         unknowns -= nz
     warnings = []
     # The local cold Stix tensor can contain a parallel Re(P)=0 dielectric transition.
@@ -194,7 +194,8 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 f"r={min(radii_cm):.6f}–{max(radii_cm):.6f} cm; "
                 f"L_n={min(scale_nm):.2g}–{max(scale_nm):.2g} nm; "
                 f"resolution={min(driven_cells + eigen_cells):.2e}–{max(driven_cells + eigen_cells):.2e} cells "
-                f"(target >= {required_cells:g}). Edge field and absorption are not mesh-resolved."
+                f"(target >= {required_cells:g}). The cold model has no finite-T_e edge regularization; "
+                "edge fields and absorption are not mesh-resolved (model limitation, not solver failure)."
             )
 
         truncated = [(f, audit) for f, audit in edge_audits
@@ -347,8 +348,9 @@ def print_preflight(report: PreflightReport) -> None:
     print("PREFLIGHT | PLM-M HELICON FDFD")
     print("=" * 64)
     print(
-        f"Grid: {nr} x {nz} | unknowns per case: {report.unknowns:,} | "
-        f"solver: {report.method.upper()} | cases: {report.run_count}"
+        f"Grid: {nr} x {nz} | max unknowns/case: {report.unknowns:,} | "
+        f"solver: {report.method.upper()} | cases: {report.run_count} "
+        f"({report.frequency_count} frequencies x {report.mode_count} modes)"
     )
     if not report.warnings:
         print("[OK] No preflight limitations detected.")
