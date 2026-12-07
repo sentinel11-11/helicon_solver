@@ -88,7 +88,7 @@ PLM-M edge has a particular width.
 The diagnostic script uses the following default test values:
 
 \[
-\delta=0.25,\;0.5,\;1.0,\;1.5\ \mathrm{mm}.
+\delta=0.25,\;0.5,\;1.0,\;1.4,\;1.5,\;2.0\ \mathrm{mm}.
 \]
 
 These are numerical sensitivity points only, not a measured or recommended
