@@ -222,6 +222,24 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
         warnings.append("Double-layer profile is prescribed, not self-consistent or RF-coupled")
     if not config.get("plasma", {}).get("density_map_csv"):
         warnings.append("The density profile is illustrative until replaced by measured PLM-M data")
+    if "current_density" in ant:
+        warnings.append(
+            "Antenna current_density is a source normalization, not a calibrated PLM-M feed current; "
+            "absolute RF field amplitudes, probe voltages and SNR estimates require measured antenna current "
+            "or a calibrated feed impedance/power model."
+        )
+    probe3 = config.get("probe_3axis", {})
+    if not bool(probe3.get("enabled", False)):
+        warnings.append(
+            "The main.py probe scan uses one scalar MagneticProbe transfer function independently on "
+            "Br, Bphi and Bz; it is not a calibrated three-axis probe model. Enable probe_3axis and supply "
+            "measured transfer/cross-talk calibration before interpreting three-axis voltages."
+        )
+    if str(p.get("density_axial", {}).get("model", "uniform")).lower() != "uniform" or magnetic.get("model", "uniform") != "uniform":
+        warnings.append(
+            "The radial eigenmode calculation is a local slice at solver.dispersion_z_m; it is not a "
+            "global propagation solution for an axially varying PLM-M background."
+        )
     if g.get("dispersion_Nr", nr) < nr:
         warnings.append("The eigenmode radial grid is coarser than the driven-field radial grid")
     magnetic = p.get("magnetic_field", {})
@@ -256,6 +274,23 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 "placement. Magnetic hardware is not represented as an RF conductor")
         warnings.append("The PLM-M field model uses the supplied 8 x (0.608 m, 0.018 m square) magnet dimensions")
         warnings.append("The 2-D FDFD run uses the axisymmetric average of the discrete 3-D cusp field")
+        polarities = np.asarray(magnets.get("polarities", []), dtype=float)
+        azimuths = np.asarray(magnets.get("azimuths_deg", []), dtype=float)
+        if representation == "axisymmetric_average" and polarities.shape == (8,) and azimuths.shape == (8,):
+            order = np.argsort(np.mod(azimuths, 360.0))
+            sorted_angles = np.mod(azimuths[order], 360.0)
+            sorted_polarities = polarities[order]
+            angular_steps = np.diff(np.r_[sorted_angles, sorted_angles[0] + 360.0])
+            alternating = np.all(sorted_polarities[:-1] * sorted_polarities[1:] < 0) and sorted_polarities[-1] * sorted_polarities[0] < 0
+            equally_spaced = np.allclose(angular_steps, 45.0, rtol=0.0, atol=1e-6)
+            if alternating and equally_spaced and float(magnets.get("field_scale", 1.0)) != 0.0:
+                warnings.append(
+                    "The 8-magnet array has equally spaced alternating polarities: its axisymmetric "
+                    "(m=0) magnetic-field contribution cancels by symmetry. The 2-D RF solver therefore "
+                    "does not represent the discrete cusp field or its azimuthal mode coupling; use a "
+                    "measured axisymmetric field only for an axisymmetric approximation, or a 3-D/multiharmonic "
+                    "RF model to retain the discrete magnet structure."
+                )
         if magnetic.get("geometry_status", "provisional") != "measured":
             warnings.append("Magnet coordinates, polarities and solenoid calibration are provisional")
         if magnetic.get("normalization", {}).get("enabled", True):
