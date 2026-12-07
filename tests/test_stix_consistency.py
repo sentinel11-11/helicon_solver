@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from plasma import PlasmaParams, StixTensor
-from physics_audit import cold_plasma_parallel_resonance_diagnostic
+from physics_audit import cold_plasma_parallel_p_zero_diagnostic
 from solver import _stix_arrays
 
 
@@ -13,7 +13,7 @@ class StixConsistencyTests(unittest.TestCase):
         collision = 1.0e7
         ion_mass = 6.633430378684477e-26
         ion_collision = 0.0
-        result = cold_plasma_parallel_resonance_diagnostic(
+        result = cold_plasma_parallel_p_zero_diagnostic(
             omega=omega, n_peak=1.0e18, radius_m=0.035,
             profile="parabolic", nu_en=collision, nu_in=ion_collision,
             ion_mass=ion_mass, ion_charge=1,
