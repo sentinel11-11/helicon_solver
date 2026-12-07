@@ -146,7 +146,19 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
     # The local cold Stix tensor can contain a parallel P=0 resonance layer.
     # Report when its radial density scale is below the mesh resolution; do not
     # silently treat a converged linear solve as a resolved physical solution.
-    if not p.get("density_map_csv"):
+    density_map_configured = bool(p.get("density_map_csv"))
+    axial_density_model = str(p.get("density_axial", {}).get("model", "uniform")).lower()
+    if density_map_configured:
+        warnings.append(
+            "Cold-plasma edge-resonance audit is not evaluated for density_map_csv; "
+            "inspect Re(P) and the local density scale length from the supplied map."
+        )
+    elif axial_density_model != "uniform":
+        warnings.append(
+            "Cold-plasma edge-resonance audit assumes an axially uniform analytic density profile; "
+            "the configured axial density variation is not included in this estimate."
+        )
+    else:
         for frequency in frequencies:
             edge_audit = cold_plasma_parallel_resonance_diagnostic(
                 omega=2.0 * np.pi * float(frequency),
