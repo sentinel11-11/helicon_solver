@@ -73,8 +73,30 @@ class ParametricPlasmaEdgeTests(unittest.TestCase):
         self.assertEqual(result["status"], "continuous_crossing")
         self.assertAlmostEqual(result["density_scale_length_m"], self.edge_scale, places=12)
         self.assertTrue(result["p_zero_inside_radial_limit"])
+        self.assertGreater(result["p_zero_to_radial_pml_clearance_cells"], 6.0)
         self.assertGreater(result["debye_to_gradient_scale_ratio"], 1.0)
         self.assertFalse(result["temperature_used_in_dielectric"])
+        self.assertFalse(result["resolved"])
+
+    def test_edge_transition_too_close_to_radial_pml_is_not_accepted(self):
+        extent = 0.0525
+        nr = 240
+        result = cold_plasma_parallel_p_zero_diagnostic(
+            omega=2.0 * np.pi * 10.0e6,
+            n_peak=self.n_peak,
+            radius_m=self.radius,
+            profile="parabolic_exponential_edge",
+            nu_en=1.0e7,
+            ion_mass=6.633430378684477e-26,
+            edge_scale_length_m=1.5e-3,
+            driven_dr_m=extent / nr,
+            eigen_dr_m=extent / nr,
+            radial_limit_m=extent * (1.0 - 8.0 / nr),
+            temperature_eV=3.0,
+            B0=0.03,
+        )
+        self.assertTrue(result["p_zero_inside_radial_limit"])
+        self.assertLess(result["p_zero_to_radial_pml_clearance_cells"], 6.0)
         self.assertFalse(result["resolved"])
 
     def test_edge_transition_outside_non_pml_domain_is_not_accepted(self):
