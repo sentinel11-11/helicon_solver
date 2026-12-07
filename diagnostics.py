@@ -245,11 +245,17 @@ class Diagnostics:
         s = self.solver
         fig, ax = plt.subplots(figsize=(8, 5))
         r_mode = np.asarray(mode.get("r", s.r))
-        common_peak = max(max(float(np.max(np.abs(mode[key]))) for key in ("Er", "Ephi", "Ez")),
-                          np.finfo(float).tiny)
-        for name, label in (("Er", r"$|E_r|$"), ("Ephi", r"$|E_\phi|$"), ("Ez", r"$|E_z|$")):
-            vals = np.abs(mode[name])
-            ax.plot(r_mode * 100, vals / common_peak, label=label)
+        radial_pml = int(s.cfg["grid"].get("dispersion_pml_r", s.cfg["grid"].get("pml_r", 0)))
+        dr_mode = float(r_mode[1] - r_mode[0]) if r_mode.size > 1 else 0.0
+        radial_count = max(0, r_mode.size - radial_pml)
+        r_plot = r_mode[:radial_count]
+        profiles = [np.abs(np.asarray(mode[key])[:radial_count]) for key in ("Er", "Ephi", "Ez")]
+        common_peak = max(max(float(np.max(values)) for values in profiles), np.finfo(float).tiny)
+        for values, label in zip(profiles, (r"$|E_r|$", r"$|E_\\phi|$", r"$|E_z|$")):
+            ax.plot(r_plot * 100, values / common_peak, label=label)
+        if radial_pml:
+            ax.axvline((s.r_extent - radial_pml * dr_mode) * 100, color="cyan",
+                       linestyle=":", linewidth=0.9, label="radial absorber start")
         kz = mode["kz"]
         ax.set_xlabel("r, cm")
         ax.set_ylabel("relative amplitude (shared normalization)")
