@@ -106,3 +106,14 @@ The radial eigenmode calculation is a local slice at
 `solver.dispersion_z_m`. For an axially varying magnetic field it is not a
 global propagation solution; local modes should be evaluated at several z
 positions and compared with the driven 2-D field.
+
+
+## Discrete Maxwell operator checks
+
+The cylindrical curl discretization is tested for two algebraic properties on
+the physical (unstretched) grid: the discrete curl pair is a weighted
+Hermitian-adjoint pair under the cylindrical volume metric, and the compatible
+discrete divergence of the discrete curl is zero to round-off. These tests
+check operator consistency; they do not establish convergence to the continuum
+solution, correctness of the physical boundary conditions, or validity of the
+cold-plasma equilibrium.
