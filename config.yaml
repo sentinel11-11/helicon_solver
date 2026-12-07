@@ -117,13 +117,15 @@ solver:
   axial_derivative_order: 1
 antenna:
   type: closed_half_helix_two_arm
-  z_position: 0.15
+  # Located at the right end of the second solenoid section (z=0.508...0.608 m).
+  z_position: 0.508
   length: 0.1
   radius_m: 0.04
   radial_width_m: 0.0005
   turns: 0.5
   current_density: 1.0
   handedness: right
+  axial_direction: -1  # Axial current flows from the right edge toward -z.
   end_smoothing_m: 0.006
 probe:
   n_turns: 10
