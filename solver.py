@@ -390,9 +390,19 @@ class HeliconSolver:
             if not np.isclose(turns,.5) or ant.get("feed_leads") or ant.get("enforce_current_continuity",False):
                 raise ValueError("Closed half-helix control requires turns=0.5 and no separate feed/projection")
             fields,self.source_discrete_charge_defect=closed_half_helix(
-                self.r,self.z,r_ant,width,z0,length,J0,m,
-                'right' if handedness_sign>0 else 'left',float(ant.get('end_smoothing_m',.006)),
-                int(self.cfg['solver'].get('axial_derivative_order',1)))
+                r=self.r,
+                z=self.z,
+                radius=r_ant,
+                width=width,
+                z_start=z0,
+                length=length,
+                current_density=J0,
+                m=m,
+                handedness='right' if handedness_sign>0 else 'left',
+                end_smoothing=float(ant.get('end_smoothing_m',.006)),
+                axial_order=int(self.cfg['solver'].get('axial_derivative_order',1)),
+                axial_direction=ant.get('axial_direction',1),
+            )
             for value in fields:
                 value[self.r>=pml_start]=0
             return np.concatenate([value.ravel() for value in fields])
