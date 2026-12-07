@@ -42,14 +42,14 @@ python postprocess.py results_plmm_10MHz/f10.0MHz_m1
 Тестовые сценарии и прежние конфигурации доступны в истории проекта, в коммите `c3498ca24658e3f5117bd5248ef3ccb728d032c7`.
 
 
-## Cold-plasma edge-resonance audit
+## Cold-plasma Re(P)=0 dielectric-transition audit
 
-The local cold Stix model can contain a radial layer where the real part of
+The local cold Stix model can contain a radial transition where the real part of
 the parallel dielectric element P crosses zero. For a parabolic density profile
 that crossing can occur extremely close to the plasma edge. A converged linear
 solve does not establish that this layer is spatially resolved.
 
-The preflight stage now estimates the critical density, resonance radius and
+The preflight stage now estimates the critical density, Re(P)=0 radius and
 local density scale length for every configured frequency when an analytic
 density profile is used. It warns if fewer than
 `solver.cold_resonance_min_cells` cells resolve that scale (default: 6).
@@ -58,7 +58,7 @@ regularize the cold model, and the warning does not make the fields physical.
 
 Radial field, magnetic-field and eigenmode profile plots now omit the radial
 absorbing layer so that absorber-edge features are not presented as physical
-plasma profiles. The plasma edge and absorber start remain distinguishable.
+plasma profiles. The plasma edge is marked on the field maps.
 
 
 ## Discrete RF-source continuity diagnostic
