@@ -197,6 +197,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 eigen_dr_m=extent / modal_nr,
                 minimum_cells=float(s.get("cold_resonance_min_cells", 6.0)),
                 edge_scale_length_m=edge_scale_length_m,
+                minimum_pml_clearance_cells=float(s.get("cold_resonance_pml_clearance_cells", 6.0)),
                 radial_limit_m=radial_non_pml_limit,
                 temperature_eV=float(p.get("T_e", 0.0)),
                 B0=float(p.get("B0", 0.0)),
@@ -209,7 +210,10 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                         f"non-PML radial domain ending at {radial_non_pml_limit*100:.4f} cm. "
                         "The tail has not reached the dielectric transition before the radial absorber."
                     )
-                elif not edge_audit["resolved"]:
+                elif (
+                    edge_audit["driven_cells_per_scale"] < edge_audit["minimum_cells_required"]
+                    or edge_audit["eigenmode_cells_per_scale"] < edge_audit["minimum_cells_required"]
+                ):
                     warnings.append(
                         f"Cold-plasma Re(P)=0 dielectric-zero transition at f={float(frequency)/1e6:g} MHz, "
                         f"r={edge_audit['p_zero_radius_m']*100:.6f} cm; "
@@ -218,6 +222,18 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                         f"and {edge_audit['eigenmode_cells_per_scale']:.3e} eigen-grid cells "
                         f"(configured minimum {edge_audit['minimum_cells_required']:g}). "
                         "The local cold-plasma edge transition is not resolved by the configured mesh."
+                    )
+                pml_clearance_cells = edge_audit.get("p_zero_to_radial_pml_clearance_cells")
+                if (
+                    edge_audit["p_zero_inside_radial_limit"] is True
+                    and pml_clearance_cells is not None
+                    and pml_clearance_cells < edge_audit["minimum_pml_clearance_cells"]
+                ):
+                    warnings.append(
+                        f"The Re(P)=0 transition is only {pml_clearance_cells:.2f} radial cells "
+                        f"from the radial PML; configured minimum clearance is "
+                        f"{edge_audit['minimum_pml_clearance_cells']:g} cells. "
+                        "Move the absorber outward or enlarge the radial domain before interpreting the edge."
                     )
                 debye_ratio = edge_audit.get("debye_to_gradient_scale_ratio")
                 if debye_ratio is not None and debye_ratio >= 1.0:
