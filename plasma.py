@@ -80,7 +80,8 @@ def parabolic_exponential_edge_parameters(r0, n_peak, edge_scale_length_m):
     n_peak = float(n_peak)
     edge_scale_length_m = float(edge_scale_length_m)
     if (not np.all(np.isfinite([r0, n_peak, edge_scale_length_m]))
-            or r0 <= 0 or n_peak < 0 or edge_scale_length_m <= 0):
+            or r0 <= 0 or n_peak < 0
+            or edge_scale_length_m <= 0 or edge_scale_length_m >= r0):
         raise ValueError("Invalid parameters for the parabolic-exponential edge")
     r_join = np.sqrt(r0 * r0 + edge_scale_length_m * edge_scale_length_m) - edge_scale_length_m
     n_join = n_peak * (1.0 - (r_join / r0) ** 2)
@@ -95,7 +96,11 @@ def density_profile(r, r0, n_peak, kind="parabolic", edge_scale_length_m=None):
     parameter; the tail extends beyond r0.
     """
     r = np.asarray(r, dtype=float)
-    if r0 <= 0 or n_peak < 0 or np.any(~np.isfinite(r)) or np.any(r < 0):
+    r0 = float(r0)
+    n_peak = float(n_peak)
+    kind = str(kind).lower()
+    if (not np.all(np.isfinite([r0, n_peak])) or r0 <= 0 or n_peak < 0
+            or np.any(~np.isfinite(r)) or np.any(r < 0)):
         raise ValueError("Invalid radial coordinate, plasma radius or peak density")
     if kind == "parabolic":
         shape = np.maximum(0.0, 1.0 - (r / r0) ** 2)
