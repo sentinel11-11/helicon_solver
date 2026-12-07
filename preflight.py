@@ -235,6 +235,11 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             "Br, Bphi and Bz; it is not a calibrated three-axis probe model. Enable probe_3axis and supply "
             "measured transfer/cross-talk calibration before interpreting three-axis voltages."
         )
+    elif not probe3.get("calibration_csv"):
+        warnings.append(
+            "ThreeAxisProbe is enabled without a measured calibration_csv; its transfer matrix is an "
+            "idealized circuit model and does not include experimentally measured cross-axis response."
+        )
     if str(p.get("density_axial", {}).get("model", "uniform")).lower() != "uniform" or p.get("magnetic_field", {}).get("model", "uniform") != "uniform":
         warnings.append(
             "The radial eigenmode calculation is a local slice at solver.dispersion_z_m; it is not a "
@@ -273,6 +278,16 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 f"at {coil_radius:g} m over the antenna's z interval; verify coil radius and antenna "
                 "placement. Magnetic hardware is not represented as an RF conductor")
         warnings.append("The PLM-M field model uses the supplied 8 x (0.608 m, 0.018 m square) magnet dimensions")
+        magnet_side = float(magnets.get("cross_section_m", 0.018))
+        magnet_center_radius = float(magnets.get("center_radius_m", 0.045))
+        assumed_inner_gap = magnet_center_radius - 0.5 * magnet_side - a
+        if str(magnets.get("magnetization_direction", "radial")).lower() in ("radial", "tangential") and 0.0 <= assumed_inner_gap < magnet_side:
+            warnings.append(
+                f"Assumed magnet inner-face clearance is only {assumed_inner_gap*1000:.2f} mm, "
+                f"smaller than the {magnet_side*1000:.1f} mm magnet cross-section. The axial point-dipole "
+                "segment approximation is not validated for this near-field geometry; use a finite cuboid "
+                "magnet model or measured magnetic-field map."
+            )
         warnings.append("The 2-D FDFD run uses the axisymmetric average of the discrete 3-D cusp field")
         polarities = np.asarray(magnets.get("polarities", []), dtype=float)
         azimuths = np.asarray(magnets.get("azimuths_deg", []), dtype=float)
