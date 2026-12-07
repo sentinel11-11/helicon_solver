@@ -3,16 +3,16 @@ import unittest
 import numpy as np
 from scipy.constants import elementary_charge, electron_mass, epsilon_0
 
-from physics_audit import cold_plasma_parallel_resonance_diagnostic
+from physics_audit import cold_plasma_parallel_p_zero_diagnostic
 
 
 class ColdPlasmaResonanceAuditTests(unittest.TestCase):
-    def test_parabolic_edge_layer_is_flagged_when_unresolved(self):
+    def test_parabolic_p_zero_layer_is_flagged_when_unresolved(self):
         omega = 2.0 * np.pi * 10e6
         nu = 1.0e7
         n_peak = 1.0e18
         radius = 0.035
-        result = cold_plasma_parallel_resonance_diagnostic(
+        result = cold_plasma_parallel_p_zero_diagnostic(
             omega=omega, n_peak=n_peak, radius_m=radius, profile="parabolic",
             nu_en=nu, ion_mass=6.633430378684477e-26,
             driven_dr_m=0.0525 / 240, eigen_dr_m=0.0525 / 240,
@@ -23,11 +23,11 @@ class ColdPlasmaResonanceAuditTests(unittest.TestCase):
         self.assertEqual(result["status"], "continuous_crossing")
         self.assertFalse(result["resolved"])
         self.assertLess(result["driven_cells_per_scale"], 1e-3)
-        self.assertGreater(result["resonance_radius_m"], 0.0349)
+        self.assertGreater(result["p_zero_radius_m"], 0.0349)
         self.assertLess(result["distance_to_edge_m"], 1e-6)
 
     def test_no_resonance_when_critical_density_exceeds_peak(self):
-        result = cold_plasma_parallel_resonance_diagnostic(
+        result = cold_plasma_parallel_p_zero_diagnostic(
             omega=2.0 * np.pi * 100e6, n_peak=1e12, radius_m=0.035,
             profile="parabolic", nu_en=0.0,
         )
@@ -35,7 +35,7 @@ class ColdPlasmaResonanceAuditTests(unittest.TestCase):
         self.assertTrue(result["resolved"])
 
     def test_flat_profile_reports_discontinuous_cutoff(self):
-        result = cold_plasma_parallel_resonance_diagnostic(
+        result = cold_plasma_parallel_p_zero_diagnostic(
             omega=2.0 * np.pi * 10e6, n_peak=1e18, radius_m=0.035,
             profile="flat", nu_en=1e7,
         )
