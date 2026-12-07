@@ -10,8 +10,8 @@ class PreflightParametricEdgeTests(unittest.TestCase):
     def load_config(self):
         path = Path(__file__).resolve().parents[1] / "config.yaml"
         config = yaml.safe_load(path.read_text(encoding="utf-8"))
-        # Keep this test focused on the radial edge; the configured antenna
-        # terminates exactly at the physical axial boundary.
+        # Keep this test focused on the radial edge; move the provisional
+        # antenna source 1 mm inside the axial boundary for preflight validation.
         config["antenna"]["z_position"] = 0.507
         return config
 
