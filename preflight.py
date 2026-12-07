@@ -5,7 +5,7 @@ from typing import Any
 
 import numpy as np
 from domain import axial_domain
-from physics_audit import cold_plasma_parallel_resonance_diagnostic
+from physics_audit import cold_plasma_parallel_p_zero_diagnostic
 
 
 @dataclass(frozen=True)
@@ -150,17 +150,17 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
     axial_density_model = str(p.get("density_axial", {}).get("model", "uniform")).lower()
     if density_map_configured:
         warnings.append(
-            "Cold-plasma edge-resonance audit is not evaluated for density_map_csv; "
+            "Cold-plasma Re(P)=0 audit is not evaluated for density_map_csv; "
             "inspect Re(P) and the local density scale length from the supplied map."
         )
     elif axial_density_model != "uniform":
         warnings.append(
-            "Cold-plasma edge-resonance audit assumes an axially uniform analytic density profile; "
+            "Cold-plasma Re(P)=0 audit assumes an axially uniform analytic density profile; "
             "the configured axial density variation is not included in this estimate."
         )
     else:
         for frequency in frequencies:
-            edge_audit = cold_plasma_parallel_resonance_diagnostic(
+            edge_audit = cold_plasma_parallel_p_zero_diagnostic(
                 omega=2.0 * np.pi * float(frequency),
                 n_peak=float(p["n_e_peak"]),
                 radius_m=a,
@@ -175,14 +175,14 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             )
             if edge_audit["status"] == "continuous_crossing" and not edge_audit["resolved"]:
                 warnings.append(
-                    f"Cold-plasma Re(P)=0 layer at f={float(frequency)/1e6:g} MHz, "
+                    f"Cold-plasma Re(P)=0 dielectric-zero transition at f={float(frequency)/1e6:g} MHz, "
                     f"r={edge_audit['resonance_radius_m']*100:.6f} cm; "
                     f"density scale length={edge_audit['density_scale_length_m']:.3e} m, "
                     f"only {edge_audit['driven_cells_per_scale']:.3e} driven-grid cells "
                     f"and {edge_audit['eigenmode_cells_per_scale']:.3e} eigen-grid cells "
                     f"(configured minimum {edge_audit['minimum_cells_required']:g}). "
-                    "The local cold-plasma model does not use T_e to regularize this layer; "
-                    "edge fields, absorption and radial eigenmodes are not physically resolved."
+                    "The local cold-plasma model does not use T_e to regularize this transition; "
+                    "the local edge dielectric structure and associated field/absorption predictions are not resolved."
                 )
             elif edge_audit["status"] == "truncated_edge_jump":
                 warnings.append(
