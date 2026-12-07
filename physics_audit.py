@@ -1,7 +1,7 @@
 """Physics-resolution checks for the local cold-plasma model.
 
 These checks do not modify the constitutive model. They identify cold-plasma
-parallel (P=0) resonance layers that a cell-centred radial mesh cannot resolve.
+parallel dielectric-zero (Re(P)=0) transition layers that a cell-centred radial mesh cannot resolve.
 """
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import numpy as np
 from scipy.constants import elementary_charge, electron_mass, epsilon_0
 
 
-def cold_plasma_parallel_resonance_diagnostic(
+def cold_plasma_parallel_p_zero_diagnostic(
     *,
     omega: float,
     n_peak: float,
@@ -49,11 +49,11 @@ def cold_plasma_parallel_resonance_diagnostic(
     n_critical = float(epsilon_0 / (elementary_charge**2 * denominator))
     result = {
         "model": "local_cold_stix",
-        "resonance": "Re(P)=0",
+        "feature": "parallel dielectric zero, Re(P)=0",
         "profile": str(profile).lower(),
         "critical_density_m3": n_critical,
         "status": "no_crossing",
-        "resonance_radius_m": None,
+        "p_zero_radius_m": None,
         "distance_to_edge_m": None,
         "density_scale_length_m": None,
         "driven_cells_per_scale": None,
@@ -96,7 +96,7 @@ def cold_plasma_parallel_resonance_diagnostic(
         result["resolved"] = False
         return result
 
-    result["resonance_radius_m"] = float(r_critical)
+    result["p_zero_radius_m"] = float(r_critical)
     result["distance_to_edge_m"] = float(radius_m - r_critical)
     result["density_scale_length_m"] = (
         float(scale_length) if scale_length is not None else None
