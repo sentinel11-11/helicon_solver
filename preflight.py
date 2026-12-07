@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 from domain import axial_domain
+from physics_audit import cold_plasma_parallel_resonance_diagnostic
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,48 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
 
     unknowns = 3 * nr * nz
     warnings = []
+    # The local cold Stix tensor can contain a parallel P=0 resonance layer.
+    # Report when its radial density scale is below the mesh resolution; do not
+    # silently treat a converged linear solve as a resolved physical solution.
+    if not p.get("density_map_csv"):
+        for frequency in frequencies:
+            edge_audit = cold_plasma_parallel_resonance_diagnostic(
+                omega=2.0 * np.pi * float(frequency),
+                n_peak=float(p["n_e_peak"]),
+                radius_m=a,
+                profile=str(p.get("profile", "parabolic")),
+                nu_en=float(p.get("nu_en", 0.0)),
+                nu_in=float(p.get("nu_in", 0.0)),
+                ion_mass=float(p.get("ion_mass", 1.67262192369e-27)),
+                ion_charge=int(p.get("ion_charge", 1)),
+                driven_dr_m=extent / nr,
+                eigen_dr_m=extent / modal_nr,
+                minimum_cells=float(s.get("cold_resonance_min_cells", 6.0)),
+            )
+            if edge_audit["status"] == "continuous_crossing" and not edge_audit["resolved"]:
+                warnings.append(
+                    f"Cold-plasma Re(P)=0 layer at f={float(frequency)/1e6:g} MHz, "
+                    f"r={edge_audit['resonance_radius_m']*100:.6f} cm; "
+                    f"density scale length={edge_audit['density_scale_length_m']:.3e} m, "
+                    f"only {edge_audit['driven_cells_per_scale']:.3e} driven-grid cells "
+                    f"and {edge_audit['eigenmode_cells_per_scale']:.3e} eigen-grid cells "
+                    f"(configured minimum {edge_audit['minimum_cells_required']:g}). "
+                    "The local cold-plasma model does not use T_e to regularize this layer; "
+                    "edge fields, absorption and radial eigenmodes are not physically resolved."
+                )
+            elif edge_audit["status"] == "truncated_edge_jump":
+                warnings.append(
+                    f"Density profile {edge_audit['profile']!r} is cut off while its edge density "
+                    f"({edge_audit['edge_density_before_cutoff_m3']:.3e} m^-3) exceeds the "
+                    f"cold-plasma Re(P)=0 critical density ({edge_audit['critical_density_m3']:.3e} m^-3). "
+                    "The plasma-vacuum interface is a discontinuous constitutive jump and needs "
+                    "an interface-convergence check."
+                )
+            elif edge_audit["status"] == "profile_not_assessed":
+                warnings.append(
+                    f"Cold-plasma edge-resonance resolution was not assessed for profile "
+                    f"{edge_audit['profile']!r}; verify the supplied density map/profile explicitly."
+                )
     if solenoid.get('sections'):
         quadratures=[section.get('axial_quadrature',solenoid.get('axial_quadrature','gauss_legendre')) for section in solenoid['sections']]
         if 'legacy_equal_endpoints' in quadratures:
