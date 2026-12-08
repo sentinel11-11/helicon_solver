@@ -251,6 +251,47 @@ def _analyze_window(z, entries, settings, dz, *, compare_two_waves):
         local_kz=local,local_kz_low=local_low,local_kz_high=local_high)
 
 
+def _wave_fit_window_bounds(solver, settings):
+    """Return a validated axial observation window on the selected side of the antenna.
+
+    kz_fit_side selects geometry (left/right of the source), not energy-flow
+    direction. The fitted signed phase and Poynting flux must be interpreted
+    separately.
+    """
+    cfg = solver.cfg
+    z = np.asarray(solver.z)
+    source_start = float(cfg['antenna']['z_position'])
+    source_end = source_start + float(
+        cfg['antenna'].get('active_length_m', cfg['antenna'].get('length', 0.))
+    )
+    margin = max(4 * solver.dz, min(.02, .025 * solver.L))
+    layer = int(cfg['grid']['pml_z']) * solver.dz
+    physical_lo = max(0., float(z[0] - .5 * solver.dz + layer + margin))
+    physical_hi = min(solver.L, float(z[-1] + .5 * solver.dz - layer)) - margin
+
+    side = str(settings.get('kz_fit_side', 'right')).strip().lower()
+    if side == 'right':
+        safe_lo, safe_hi = max(source_end + margin, physical_lo), physical_hi
+    elif side == 'left':
+        safe_lo, safe_hi = physical_lo, min(source_start - margin, physical_hi)
+    else:
+        raise ValueError("solver.kz_fit_side must be 'left' or 'right'")
+
+    lo = float(settings.get('kz_fit_z_min_m', safe_lo))
+    hi = float(settings.get('kz_fit_z_max_m', safe_hi))
+    if (not np.all(np.isfinite([lo, hi, safe_lo, safe_hi]))
+            or safe_lo >= safe_hi
+            or lo < safe_lo - 1e-12
+            or hi > safe_hi + 1e-12
+            or lo >= hi):
+        raise ValueError(
+            f'Wave-fit window must stay on the {side} side of the antenna '
+            f'and outside absorbers/buffers: valid interval '
+            f'[{safe_lo:g}, {safe_hi:g}] m; requested [{lo:g}, {hi:g}] m'
+        )
+    return lo, hi, side
+
+
 def analyze_axial_wave(solver):
     if not getattr(solver, '_solved', False):
         raise RuntimeError('The field must be solved before wave analysis')
@@ -261,18 +302,10 @@ def analyze_axial_wave(solver):
         raise ValueError('Wave analysis requires a finite, uniform, increasing axial grid')
     if r.ndim != 1 or not np.all(np.isfinite(r)) or np.any(np.diff(r) <= 0):
         raise ValueError('Wave analysis requires finite increasing radial coordinates')
-    source_end = float(cfg['antenna']['z_position']) + float(cfg['antenna'].get('active_length_m',cfg['antenna'].get('length',0.)))
-    margin = max(4*solver.dz, min(.02,.025*solver.L))
-    layer = int(cfg['grid']['pml_z'])*solver.dz
-    safe_lo = max(source_end+margin, 0., z[0]-.5*solver.dz+layer+margin)
-    safe_hi = min(solver.L, z[-1]+.5*solver.dz-layer)-margin
-    lo = float(settings.get('kz_fit_z_min_m',safe_lo))
-    hi = float(settings.get('kz_fit_z_max_m',safe_hi))
-    if not np.all(np.isfinite([lo,hi])) or lo < safe_lo-1e-12 or hi > safe_hi+1e-12 or lo >= hi:
-        raise ValueError(f'Wave-fit window must stay downstream of the antenna and outside absorbers/buffers: [{safe_lo:g}, {safe_hi:g}] m')
+    lo, hi, fit_side = _wave_fit_window_bounds(solver, settings)
     mask = (z >= lo)&(z <= hi)
     if np.count_nonzero(mask) < 12:
-        raise ValueError('The downstream region is too short for wave analysis')
+        raise ValueError(f'The {fit_side}-side region is too short for wave analysis')
     low = float(settings.get('kz_r_min_fraction',.45))*solver.r0
     high = float(settings.get('kz_r_max_fraction',.9))*solver.r0
     if not 0 <= low < high <= solver.r0:
@@ -303,6 +336,7 @@ def analyze_axial_wave(solver):
                             'purity':local_result.purity,'phase_cycles':local_result.cycles,
                             'reason':local_result.reason})
     result.diagnostics['windows'] = windows
+    result.diagnostics['fit_side'] = fit_side
     return result
 
 

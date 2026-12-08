@@ -5,6 +5,7 @@ from typing import Any
 
 import numpy as np
 from domain import axial_domain
+from physics_audit import cold_plasma_parallel_p_zero_diagnostic
 
 
 @dataclass(frozen=True)
@@ -142,6 +143,60 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
 
     unknowns = 3 * nr * nz
     warnings = []
+    # The local cold Stix tensor can contain a parallel Re(P)=0 dielectric transition.
+    # Report when its radial density scale is below the mesh resolution; do not
+    # silently treat a converged linear solve as a resolved physical solution.
+    density_map_configured = bool(p.get("density_map_csv"))
+    axial_density_model = str(p.get("density_axial", {}).get("model", "uniform")).lower()
+    if density_map_configured:
+        warnings.append(
+            "Cold-plasma Re(P)=0 audit is not evaluated for density_map_csv; "
+            "inspect Re(P) and the local density scale length from the supplied map."
+        )
+    elif axial_density_model != "uniform":
+        warnings.append(
+            "Cold-plasma Re(P)=0 audit assumes an axially uniform analytic density profile; "
+            "the configured axial density variation is not included in this estimate."
+        )
+    else:
+        for frequency in frequencies:
+            edge_audit = cold_plasma_parallel_p_zero_diagnostic(
+                omega=2.0 * np.pi * float(frequency),
+                n_peak=float(p["n_e_peak"]),
+                radius_m=a,
+                profile=str(p.get("profile", "parabolic")),
+                nu_en=float(p.get("nu_en", 0.0)),
+                nu_in=float(p.get("nu_in", 0.0)),
+                ion_mass=float(p.get("ion_mass", 1.67262192369e-27)),
+                ion_charge=int(p.get("ion_charge", 1)),
+                driven_dr_m=extent / nr,
+                eigen_dr_m=extent / modal_nr,
+                minimum_cells=float(s.get("cold_resonance_min_cells", 6.0)),
+            )
+            if edge_audit["status"] == "continuous_crossing" and not edge_audit["resolved"]:
+                warnings.append(
+                    f"Cold-plasma Re(P)=0 dielectric-zero transition at f={float(frequency)/1e6:g} MHz, "
+                    f"r={edge_audit['p_zero_radius_m']*100:.6f} cm; "
+                    f"density scale length={edge_audit['density_scale_length_m']:.3e} m, "
+                    f"only {edge_audit['driven_cells_per_scale']:.3e} driven-grid cells "
+                    f"and {edge_audit['eigenmode_cells_per_scale']:.3e} eigen-grid cells "
+                    f"(configured minimum {edge_audit['minimum_cells_required']:g}). "
+                    "The local cold-plasma model does not use T_e to regularize this transition; "
+                    "the local edge dielectric structure and associated field/absorption predictions are not resolved."
+                )
+            elif edge_audit["status"] == "truncated_edge_jump":
+                warnings.append(
+                    f"Density profile {edge_audit['profile']!r} is cut off while its edge density "
+                    f"({edge_audit['edge_density_before_cutoff_m3']:.3e} m^-3) exceeds the "
+                    f"cold-plasma Re(P)=0 critical density ({edge_audit['critical_density_m3']:.3e} m^-3). "
+                    "The plasma-vacuum interface is a discontinuous constitutive jump and needs "
+                    "an interface-convergence check."
+                )
+            elif edge_audit["status"] == "profile_not_assessed":
+                warnings.append(
+                    f"Cold-plasma Re(P)=0 resolution was not assessed for profile "
+                    f"{edge_audit['profile']!r}; verify the supplied density map/profile explicitly."
+                )
     if solenoid.get('sections'):
         quadratures=[section.get('axial_quadrature',solenoid.get('axial_quadrature','gauss_legendre')) for section in solenoid['sections']]
         if 'legacy_equal_endpoints' in quadratures:
@@ -167,6 +222,29 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
         warnings.append("Double-layer profile is prescribed, not self-consistent or RF-coupled")
     if not config.get("plasma", {}).get("density_map_csv"):
         warnings.append("The density profile is illustrative until replaced by measured PLM-M data")
+    if "current_density" in ant:
+        warnings.append(
+            "Antenna current_density is a source normalization, not a calibrated PLM-M feed current; "
+            "absolute RF field amplitudes, probe voltages and SNR estimates require measured antenna current "
+            "or a calibrated feed impedance/power model."
+        )
+    probe3 = config.get("probe_3axis", {})
+    if not bool(probe3.get("enabled", False)):
+        warnings.append(
+            "The main.py probe scan uses one scalar MagneticProbe transfer function independently on "
+            "Br, Bphi and Bz; it is not a calibrated three-axis probe model. Enable probe_3axis and supply "
+            "measured transfer/cross-talk calibration before interpreting three-axis voltages."
+        )
+    elif not probe3.get("calibration_csv"):
+        warnings.append(
+            "ThreeAxisProbe is enabled without a measured calibration_csv; its transfer matrix is an "
+            "idealized circuit model and does not include experimentally measured cross-axis response."
+        )
+    if str(p.get("density_axial", {}).get("model", "uniform")).lower() != "uniform" or p.get("magnetic_field", {}).get("model", "uniform") != "uniform":
+        warnings.append(
+            "The radial eigenmode calculation is a local slice at solver.dispersion_z_m; it is not a "
+            "global propagation solution for an axially varying PLM-M background."
+        )
     if g.get("dispersion_Nr", nr) < nr:
         warnings.append("The eigenmode radial grid is coarser than the driven-field radial grid")
     magnetic = p.get("magnetic_field", {})
@@ -200,7 +278,34 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                 f"at {coil_radius:g} m over the antenna's z interval; verify coil radius and antenna "
                 "placement. Magnetic hardware is not represented as an RF conductor")
         warnings.append("The PLM-M field model uses the supplied 8 x (0.608 m, 0.018 m square) magnet dimensions")
+        magnet_side = float(magnets.get("cross_section_m", 0.018))
+        magnet_center_radius = float(magnets.get("center_radius_m", 0.045))
+        assumed_inner_gap = magnet_center_radius - 0.5 * magnet_side - a
+        if str(magnets.get("magnetization_direction", "radial")).lower() in ("radial", "tangential") and 0.0 <= assumed_inner_gap < magnet_side:
+            warnings.append(
+                f"Assumed magnet inner-face clearance is only {assumed_inner_gap*1000:.2f} mm, "
+                f"smaller than the {magnet_side*1000:.1f} mm magnet cross-section. The axial point-dipole "
+                "segment approximation is not validated for this near-field geometry; use a finite cuboid "
+                "magnet model or measured magnetic-field map."
+            )
         warnings.append("The 2-D FDFD run uses the axisymmetric average of the discrete 3-D cusp field")
+        polarities = np.asarray(magnets.get("polarities", []), dtype=float)
+        azimuths = np.asarray(magnets.get("azimuths_deg", []), dtype=float)
+        if representation == "axisymmetric_average" and polarities.shape == (8,) and azimuths.shape == (8,):
+            order = np.argsort(np.mod(azimuths, 360.0))
+            sorted_angles = np.mod(azimuths[order], 360.0)
+            sorted_polarities = polarities[order]
+            angular_steps = np.diff(np.r_[sorted_angles, sorted_angles[0] + 360.0])
+            alternating = np.all(sorted_polarities[:-1] * sorted_polarities[1:] < 0) and sorted_polarities[-1] * sorted_polarities[0] < 0
+            equally_spaced = np.allclose(angular_steps, 45.0, rtol=0.0, atol=1e-6)
+            if alternating and equally_spaced and float(magnets.get("field_scale", 1.0)) != 0.0:
+                warnings.append(
+                    "The 8-magnet array has equally spaced alternating polarities: its axisymmetric "
+                    "(m=0) magnetic-field contribution cancels by symmetry. The 2-D RF solver therefore "
+                    "does not represent the discrete cusp field or its azimuthal mode coupling; use a "
+                    "measured axisymmetric field only for an axisymmetric approximation, or a 3-D/multiharmonic "
+                    "RF model to retain the discrete magnet structure."
+                )
         if magnetic.get("geometry_status", "provisional") != "measured":
             warnings.append("Magnet coordinates, polarities and solenoid calibration are provisional")
         if magnetic.get("normalization", {}).get("enabled", True):

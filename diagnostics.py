@@ -32,6 +32,20 @@ class Diagnostics:
         plt.close(fig)
         print(f"[saved] {path}")
 
+    def _physical_radial_count(self):
+        """Number of radial cell centres outside the radial absorbing layer."""
+        s = self.solver
+        cells = int(s.cfg["grid"].get("pml_r", 0))
+        return max(0, s.Nr - cells)
+
+    def _mark_radial_absorber(self, ax):
+        s = self.solver
+        cells = int(s.cfg["grid"].get("pml_r", 0))
+        if cells:
+            start = s.r_extent - cells * s.dr
+            ax.axhline(start * 100, color="cyan", linestyle=":", linewidth=0.9,
+                       label="radial absorber start")
+
     def _mark_axial_regions(self, ax):
         s = self.solver
         start = float(s.z[0]-0.5*s.dz)
@@ -54,19 +68,21 @@ class Diagnostics:
     def plot_field_map(self):
         s = self.solver
         fig, axes = plt.subplots(3, 1, figsize=(10, 11), sharex=True)
-        fields = [np.abs(s.Er), np.abs(s.Ephi), np.abs(s.Ez)]
+        radial_count = self._physical_radial_count()
+        fields = [np.abs(s.Er[:radial_count]), np.abs(s.Ephi[:radial_count]), np.abs(s.Ez[:radial_count])]
         titles = [r"$|E_r(r,z)|$", r"$|E_\phi(r,z)|$", r"$|E_z(r,z)|$"]
         for ax, E, title in zip(axes, fields, titles):
             vmax = float(np.max(E))
             if not np.isfinite(vmax) or vmax <= 0:
                 vmax = 1.0
             vmin = max(vmax * 1e-5, np.finfo(float).tiny)
-            im = ax.pcolormesh(s.z * 100, s.r * 100, E, shading="auto",
+            im = ax.pcolormesh(s.z * 100, s.r[:radial_count] * 100, E, shading="auto",
                                cmap="inferno", norm=LogNorm(vmin=vmin, vmax=vmax))
             ax.axvspan(float(s.cfg["antenna"]["z_position"]) * 100,
                        (float(s.cfg["antenna"]["z_position"]) + float(s.cfg["antenna"]["length"])) * 100,
                        color="cyan", alpha=0.12, label="antenna region")
-            ax.axhline(s.r0 * 100, color="deepskyblue", linestyle="--", linewidth=1.1)
+            ax.axhline(s.r0 * 100, color="deepskyblue", linestyle="--", linewidth=1.1, label="plasma edge")
+            self._mark_radial_absorber(ax)
             ax.set_ylabel("r, cm")
             ax.set_title(title)
             self._mark_axial_regions(ax)
@@ -80,11 +96,12 @@ class Diagnostics:
         if z_positions is None:
             z_positions = s.cfg["scan"]["z_positions"]
         fig, ax = plt.subplots(figsize=(8, 5))
+        radial_count = self._physical_radial_count()
         for z0 in z_positions:
             if not (0 <= float(z0) <= s.L):
                 continue
             j = int(np.argmin(np.abs(s.z - float(z0))))
-            ax.plot(s.r * 100, np.abs(s.Ez[:, j]), label=f"z = {s.z[j]*100:.1f} cm")
+            ax.plot(s.r[:radial_count] * 100, np.abs(s.Ez[:radial_count, j]), label=f"z = {s.z[j]*100:.1f} cm")
         ax.set_xlabel("r, cm")
         ax.set_ylabel(r"$|E_z|$, V/m")
         ax.set_title("Radial profiles of the axial electric field")
@@ -174,16 +191,18 @@ class Diagnostics:
         titles = (r"$B_r$", r"$B_{\phi}$", r"$B_z$")
         fig, axes = plt.subplots(3, 2, figsize=(13, 11), sharex=True, sharey=True)
         for row, (field, title) in enumerate(zip(fields, titles)):
+            radial_count = self._physical_radial_count()
+            field = field[:radial_count]
             magnitude = np.abs(field)
             peak = max(float(magnitude.max()), np.finfo(float).tiny)
             image = axes[row, 0].pcolormesh(
-                s.z * 100, s.r * 100, magnitude, shading="auto", cmap="inferno",
+                s.z * 100, s.r[:radial_count] * 100, magnitude, shading="auto", cmap="inferno",
                 norm=LogNorm(vmin=max(peak * 1e-5, np.finfo(float).tiny), vmax=peak),
             )
             fig.colorbar(image, ax=axes[row, 0], label="|B|, T")
             phase = np.ma.masked_where(magnitude < peak * 1e-4, np.angle(field))
             image = axes[row, 1].pcolormesh(
-                s.z * 100, s.r * 100, phase, shading="auto", cmap="twilight",
+                s.z * 100, s.r[:radial_count] * 100, phase, shading="auto", cmap="twilight",
                 vmin=-np.pi, vmax=np.pi,
             )
             fig.colorbar(image, ax=axes[row, 1], label="phase, rad")
@@ -192,6 +211,7 @@ class Diagnostics:
             axes[row, 0].set_ylabel("r, cm")
             for ax in axes[row]:
                 ax.axhline(s.r0 * 100, ls="--", lw=0.8, color="deepskyblue")
+                self._mark_radial_absorber(ax)
                 self._mark_axial_regions(ax)
         for ax in axes[-1]:
             ax.set_xlabel("z, cm")
@@ -205,12 +225,13 @@ class Diagnostics:
         fields = s.compute_magnetic_field()
         titles = (r"$|B_r|$", r"$|B_{\phi}|$", r"$|B_z|$")
         fig, axes = plt.subplots(1, 3, figsize=(14, 4.5), sharex=True)
+        radial_count = self._physical_radial_count()
         for z in z_positions:
             if not 0 <= float(z) <= s.L:
                 continue
             iz = int(np.argmin(np.abs(s.z - float(z))))
             for ax, field in zip(axes, fields):
-                ax.plot(s.r * 100, np.abs(field[:, iz]), label=f"z={s.z[iz]*100:.1f} cm")
+                ax.plot(s.r[:radial_count] * 100, np.abs(field[:radial_count, iz]), label=f"z={s.z[iz]*100:.1f} cm")
         for ax, title in zip(axes, titles):
             ax.set(title=title, xlabel="r, cm", ylabel="|B|, T")
             ax.axvline(s.r0 * 100, ls="--", lw=0.8, color="gray")
@@ -224,11 +245,17 @@ class Diagnostics:
         s = self.solver
         fig, ax = plt.subplots(figsize=(8, 5))
         r_mode = np.asarray(mode.get("r", s.r))
-        common_peak = max(max(float(np.max(np.abs(mode[key]))) for key in ("Er", "Ephi", "Ez")),
-                          np.finfo(float).tiny)
-        for name, label in (("Er", r"$|E_r|$"), ("Ephi", r"$|E_\phi|$"), ("Ez", r"$|E_z|$")):
-            vals = np.abs(mode[name])
-            ax.plot(r_mode * 100, vals / common_peak, label=label)
+        radial_pml = int(s.cfg["grid"].get("dispersion_pml_r", s.cfg["grid"].get("pml_r", 0)))
+        dr_mode = float(r_mode[1] - r_mode[0]) if r_mode.size > 1 else 0.0
+        radial_count = max(0, r_mode.size - radial_pml)
+        r_plot = r_mode[:radial_count]
+        profiles = [np.abs(np.asarray(mode[key])[:radial_count]) for key in ("Er", "Ephi", "Ez")]
+        common_peak = max(max(float(np.max(values)) for values in profiles), np.finfo(float).tiny)
+        for values, label in zip(profiles, (r"$|E_r|$", r"$|E_\\phi|$", r"$|E_z|$")):
+            ax.plot(r_plot * 100, values / common_peak, label=label)
+        if radial_pml:
+            ax.axvline((s.r_extent - radial_pml * dr_mode) * 100, color="cyan",
+                       linestyle=":", linewidth=0.9, label="radial absorber start")
         kz = mode["kz"]
         ax.set_xlabel("r, cm")
         ax.set_ylabel("relative amplitude (shared normalization)")
