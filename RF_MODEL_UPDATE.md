@@ -85,3 +85,41 @@ Source changes and regression tests were committed, but repository-wide tests
 and RF solves were not executed in the editing session. Run tests on the
 target PC before launching further frequency scans. No physical validation is
 claimed.
+
+## Equilibrium figures (automatic)
+
+For a normal frequency scan, before the first RF solve, the program
+constructs the same background on the same cell-centered grid, without
+assembling the sparse Maxwell matrix. It exports once per scan into the
+root results directory (also on resume). The single-case main.py exports
+the same files directly from its solver background.
+
+- equilibrium_overview.png: axial, radial, and two-dimensional profiles of
+  static magnetic magnitude and prescribed electron density.
+- static_magnetic_field.png: axial magnitude and signed B0z/B0r profiles.
+- equilibrium_profiles.csv: exact sampled cell-center values and region flags.
+- equilibrium_metadata.json: provenance, grid, actual sample locations,
+  winding gaps and near-axis field/density in the gaps.
+
+Gray shading marks gaps between adjacent winding centers (not measured
+wire-edge clearances); orange marks antenna span, purple the artificial
+axial buffer and hatch marks absorbing layers. The plasma radius is a
+nominal reference for the exponential-tail model. No self-consistent density
+or 3-D cusp field is inferred from this diagnostic.
+
+Set output.save_equilibrium_plots: false to disable automatic exports;
+output.equilibrium_r_positions_m controls axial profile sampling.
+The run_all --no-plots switch also disables these exports; --dry-run does
+not generate files. To generate only the background without any RF solve:
+
+    python equilibrium_diagnostics.py --config config.yaml
+
+To plot the actual archived field and density arrays without rerunning:
+
+    python equilibrium_diagnostics.py --case .\results_plmm_direction_audit\f5.0MHz_m1
+
+Archive mode verifies the archived configuration hash and grid. It writes
+only the new diagnostic outputs in the case folder by default. Existing
+scan fingerprints change with this release under the strict resume policy;
+old RF results remain valid as historical results and need not be rerun
+merely to add these figures. Use archive mode for those cases.
