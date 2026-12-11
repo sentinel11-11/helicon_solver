@@ -37,12 +37,14 @@ def cold_parallel_P(density, omega, plasma):
     )
 
 
-def run(config_path, widths_mm, output_path, radial_points=2400):
+def run(config_path, widths_mm, output_path, radial_points=2400, frequency_mhz=None):
     config = load_config(config_path)
     plasma = config["plasma"]
     grid = config["grid"]
-    frequencies = config["wave"].get("frequencies") or [config["wave"]["frequency"]]
-    omega = 2.0 * np.pi * float(frequencies[0])
+    frequency = float(config["wave"]["frequency"]) if frequency_mhz is None else float(frequency_mhz)*1e6
+    if not np.isfinite(frequency) or frequency <= 0:
+        raise ValueError("Frequency must be positive")
+    omega = 2.0 * np.pi * frequency
     radius = float(plasma["radius"])
     n_peak = float(plasma["n_e_peak"])
     extent = float(grid["radial_extent"])
@@ -141,7 +143,7 @@ def run(config_path, widths_mm, output_path, radial_points=2400):
 
     audit_path = output / "edge_audit.json"
     payload = {
-        "frequency_Hz": float(frequencies[0]),
+        "frequency_Hz": frequency,
         "reference_radius_m": radius,
         "radial_non_pml_limit_m": radial_limit,
         "radial_grid_spacing_m": dr,
@@ -186,8 +188,9 @@ if __name__ == "__main__":
         help="Exploratory exponential e-folding lengths in mm; not measured values",
     )
     parser.add_argument("--radial-points", type=int, default=2400)
+    parser.add_argument("--frequency-mhz", type=float, help="Override the configured wave.frequency")
     args = parser.parse_args()
     widths = [float(value) for value in args.widths_mm.split(",") if value.strip()]
     if not widths or any(not np.isfinite(value) or value <= 0 for value in widths):
         raise SystemExit("--widths-mm must contain positive comma-separated values")
-    run(args.config, widths, args.output, radial_points=args.radial_points)
+    run(args.config, widths, args.output, radial_points=args.radial_points, frequency_mhz=args.frequency_mhz)
