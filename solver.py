@@ -731,9 +731,9 @@ class HeliconSolver:
         for idx, kval in enumerate(vals):
             if not (np.isfinite(kval.real) and np.isfinite(kval.imag)):
                 continue
-            # Audit decaying roots of both phase signs, including low-k and
-            # strongly damped roots excluded from the propagating-mode pool.
-            if abs(kval.real) < 1e-8 or abs(kval.real) >= k_max or kval.imag > 1e-6:
+            # Retain both spatial decay directions in the audit. Legacy
+            # forward selection is unchanged; phase is not energy direction.
+            if abs(kval.real) < 1e-8 or abs(kval.real) >= k_max:
                 continue
             e = np.asarray(vecs[:, idx], dtype=complex)
             qep_residual = polynomial_residual(A0, A1, A2, kval, e)
@@ -750,15 +750,34 @@ class HeliconSolver:
             oscillation = radial_grid_oscillation((e[:Nr], e[Nr:2*Nr], e[2*Nr:]), pml_r)
             resolved = np.isfinite(oscillation) and oscillation <= float(self.cfg.get("solver", {}).get("max_radial_grid_oscillation", 0.22)) and participation > 1e-8
             damping_ratio = abs(kval.imag)/max(abs(kval.real),1.0)
-            bounds_ok = k_min < kval.real < k_max
+            bounds_ok = k_min < kval.real < k_max and kval.imag <= 1e-6
+            abs_bounds_ok = k_min < abs(kval.real) < k_max
             damping_ok = damping_ratio <= 0.5
-            spectrum.append({"kz_real_rad_m": float(kval.real), "kz_imag_rad_m": float(kval.imag),
+            row = {"kz_real_rad_m": float(kval.real), "kz_imag_rad_m": float(kval.imag),
                 "qep_residual": float(qep_residual) if np.isfinite(qep_residual) else None,
                 "roughness": float(oscillation) if np.isfinite(oscillation) else None,
                 "outside_absorber_field_norm_fraction": participation,
                 "passes_qep": bool(qep_ok), "passes_mesh_screen": bool(resolved),
                 "passes_propagating_k_bounds": bool(bounds_ok), "passes_damping_cut": bool(damping_ok),
-                "attenuation_to_phase_ratio": float(abs(kval.imag)/abs(kval.real))})
+                "attenuation_to_phase_ratio": float(abs(kval.imag)/abs(kval.real)),
+                "passes_absolute_k_bounds": bool(abs_bounds_ok),
+                "spatial_decay_direction_z": int(-np.sign(kval.imag))}
+            spectrum.append(row)
+            if qep_ok and resolved and abs_bounds_ok and damping_ok:
+                # For the passive absorber this is the physical Faraday curl.
+                # Do not use a stretched curl as a physical magnetic diagnostic.
+                if formulation == "passive_absorber":
+                    curl_e = (C0_plus + kval*C1) @ e
+                    b = 1j*curl_e/self.omega
+                    er, ep, ez = np.split(e, 3)
+                    br, bp, bz = np.split(b, 3)
+                    mask = r < self.r_extent - pml_r*dr
+                    w = r[mask]*dr
+                    norm_e = float(np.sum(w*(abs(er[mask])**2+abs(ep[mask])**2+abs(ez[mask])**2)))
+                    row.update(axial_power_arbitrary_amplitude_W=float(np.pi/mu_0*np.sum(w*np.real(er[mask]*np.conj(bp[mask])-ep[mask]*np.conj(br[mask])))),
+                        radial_electric_norm_fraction=float(np.sum(w*abs(er[mask])**2)/max(norm_e,1e-300)),
+                        outer_core_electric_norm_fraction=float(np.sum(w*(abs(er[mask])**2+abs(ep[mask])**2+abs(ez[mask])**2)*(r[mask]>=.85*self.r0)*(r[mask]<self.r0))/max(norm_e,1e-300)),
+                        mode_family_validated=False)
             if not qep_ok or participation <= 1e-8 or not np.isfinite(oscillation):
                 continue
             mode = {
@@ -770,7 +789,7 @@ class HeliconSolver:
                 "qep_relative_residual": float(qep_residual), "pml_formulation": formulation,
                 "axis_regularization": "coupled_m1" if axis_q is not None else "legacy",
                 "qep_residual_equation_space": "axis_constrained_Galerkin" if axis_q is not None else "full_collocated"}
-            if resolved and not damping_ok and kval.real > 0:
+            if resolved and not damping_ok and kval.real > 0 and kval.imag <= 1e-6:
                 damped.append(mode)
             if not bounds_ok or not damping_ok:
                 continue
@@ -787,6 +806,8 @@ class HeliconSolver:
             resolved_strongly_damped_candidates=len(damped),
             resolved_low_k_candidates=sum(row["passes_qep"] and row["passes_mesh_screen"] and 0 < row["kz_real_rad_m"] <= k_min for row in spectrum),
             spectrum=spectrum,
+            both_direction_mesh_screened_candidates=sum(row["passes_qep"] and row["passes_mesh_screen"] and row["passes_absolute_k_bounds"] and row["passes_damping_cut"] for row in spectrum),
+            mode_selection_scope="legacy positive-phase forward-decaying reference; both directions audited separately",
             accepted_candidates=len(selected),
             mesh_screened_candidates=sum(mode["radial_grid_resolved"] for mode in selected))
         self.dispersion_z_m = float(self.z[jr])
