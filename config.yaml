@@ -78,7 +78,17 @@ domain:
 wave:
   frequency: 10000000.0
   frequencies:
+  - 5000000.0
+  - 6000000.0
+  - 7000000.0
+  - 8000000.0
+  - 9000000.0
   - 10000000.0
+  - 11000000.0
+  - 12000000.0
+  - 13000000.0
+  - 14000000.0
+  - 15000000.0
   m_modes:
   - 1
   m_mode: 1
@@ -162,7 +172,8 @@ scan:
   - 0.015
   - 0.02
 output:
-  results_dir: results_plmm_10MHz_magnetic_system
+  results_dir: results_plmm_direction_audit
+  save_fields_npz: true
   save_hdf5: false
   save_scan_fields: true
   scan_extra_plots: true
