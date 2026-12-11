@@ -69,8 +69,8 @@ def solve(config,output):
     cfg=copy.deepcopy(config);cfg["solver"]["use_gpu"]=False
     p=cfg["plasma"]
     T=float(p["T_e"])
-    if not np.isfinite(T) or T<=0:
-        raise ValueError("Warm pilot requires positive T_e")
+    if not np.isfinite(T) or T<0:
+        raise ValueError("Warm pilot requires nonnegative T_e")
     if cfg["boundary"]["pml_formulation"]!="passive_absorber" or cfg.get("double_layer",{}).get("enabled",False):
         raise ValueError("Pilot supports passive absorber and no prescribed double layer")
     m=int(cfg["wave"]["m_mode"])
@@ -143,6 +143,7 @@ def main():
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config",default="config.yaml")
     parser.add_argument("--frequency-mhz",type=float,default=12.)
+    parser.add_argument("--temperature-eV",type=float,help="Override T_e; zero gives a no-pressure control with identical fluid boundary closure")
     parser.add_argument("--nr",type=int,default=48)
     parser.add_argument("--nz",type=int,default=160)
     parser.add_argument("--output",default="results_warm_pilot")
@@ -152,6 +153,8 @@ def main():
     g["pml_z"]=max(2,round(g["pml_z"]*args.nz/g["Nz"]))
     g.update(Nr=args.nr,Nz=args.nz)
     cfg["wave"]["frequency"]=args.frequency_mhz*1e6
+    if args.temperature_eV is not None:
+        cfg["plasma"]["T_e"]=args.temperature_eV
     solve(cfg,args.output)
 if __name__=="__main__":
     main()
