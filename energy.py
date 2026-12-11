@@ -132,5 +132,29 @@ def energy_budget(solver):
         "warnings": warnings,
         "physical_model_validated": False,
     }
+    # Resolve small axial fluxes away from the much larger source-region peaks.
+    rows = np.flatnonzero(np.any(solver.physical_domain_mask(), axis=1))
+    cols = np.flatnonzero(np.any(solver.physical_domain_mask(), axis=0))
+    section_positions = solver.cfg.get("scan", {}).get("z_positions", [])
+    sections = []
+    for requested in section_positions:
+        requested = float(requested)
+        if not solver.z[cols[0]] <= requested <= solver.z[cols[-1]]:
+            continue
+        j = int(cols[np.argmin(abs(solver.z[cols]-requested))])
+        weight = 2*np.pi*solver.r[rows]*solver.dr
+        v = axial[rows, j]
+        signed = float(np.sum(weight*v))
+        core = solver.r[rows] < solver.r0
+        sections.append({
+            "requested_z_m": requested, "sample_z_m": float(solver.z[j]),
+            "signed_plus_z_power_W": signed,
+            "positive_Sz_integral_W": float(np.sum(weight*np.maximum(v,0))),
+            "negative_Sz_integral_W": float(np.sum(weight*np.minimum(v,0))),
+            "core_signed_plus_z_power_W": float(np.sum(weight[core]*v[core])),
+            "signed_fraction_of_physical_source": signed/physical["source_power_W"] if physical["source_power_W"] > 0 else None,
+        })
+    report["axial_sections"] = sections
+    report["axial_sections_note"] = "Cell-centered Poynting integrals. Positive/negative spatial contributions are not modal incident/reflected powers."
     solver.power_budget = report
     return report
