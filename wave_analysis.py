@@ -66,16 +66,18 @@ def _phase_trace(z, trace):
                    "mean_z": float(mz), "mean_phase": float(mp)}
 
 
-def _fit_exponentials(traces, z, kmax, alphamax, terms=1):
+def _fit_exponentials(traces, z, kmax, alphamax, terms=1, decay_direction=1):
     """Variable projection: common signed k, alpha; independent complex amplitudes."""
+    if decay_direction not in (-1, 1):
+        raise ValueError('decay_direction must be +/-1')
     x = z - .5*(z[0]+z[-1])
     energy = float(np.linalg.norm(traces)**2)
 
     def basis(k, alpha):
-        first = np.exp((-alpha-1j*k)*x)
+        first = np.exp((-decay_direction*alpha-1j*k)*x)
         if terms == 1:
             return first[:, None]
-        return np.column_stack((first, np.exp((alpha+1j*k)*x)))
+        return np.column_stack((first, np.exp((decay_direction*alpha+1j*k)*x)))
 
     def error(parameters):
         b = basis(*parameters)
@@ -147,7 +149,7 @@ def _collect(fields, r, mask_z, available, radial_indices):
     return entries
 
 
-def _analyze_window(z, entries, settings, dz, *, compare_two_waves):
+def _analyze_window(z, entries, settings, dz, *, compare_two_waves, decay_direction=1):
     traces = np.asarray([e[2]/e[3] for e in entries])
     kmax = float(settings.get("kz_fit_max_rad_m", 80.))
     alphamax = float(settings.get("kz_fit_max_alpha_m_inv", 15.))
@@ -167,7 +169,7 @@ def _analyze_window(z, entries, settings, dz, *, compare_two_waves):
     singular = np.linalg.svd(traces, compute_uv=False)
     rank_fractions = singular**2/float(np.sum(singular**2))
     ceiling = float(rank_fractions[0])
-    fit = _fit_exponentials(traces, z, kmax, alphamax)
+    fit = _fit_exponentials(traces, z, kmax, alphamax, decay_direction=decay_direction)
     k, alpha, purity = fit['kz'], fit['alpha'], fit['purity']
     estimates, phases = [], []
     for i, entry in enumerate(entries):
@@ -215,7 +217,7 @@ def _analyze_window(z, entries, settings, dz, *, compare_two_waves):
     two_report = None
     reflection = float('nan')
     if compare_two_waves:
-        two = _fit_exponentials(traces, z, kmax, alphamax, terms=2)
+        two = _fit_exponentials(traces, z, kmax, alphamax, terms=2, decay_direction=decay_direction)
         amplitudes = np.linalg.norm(two['coefs'], axis=1)
         reflection = float(amplitudes[1]/max(amplitudes[0], 1e-30))
         identified = bool(abs(two['kz'])*(z[-1]-z[0])/(2*np.pi) >= min_cycles
@@ -232,6 +234,8 @@ def _analyze_window(z, entries, settings, dz, *, compare_two_waves):
         'method':'signed_multitrace_variable_projection_with_separability_audit',
         'window_z_m':[float(z[0]),float(z[-1])], 'trace_count':len(entries),
         'candidate_kz_rad_m':k, 'candidate_alpha_m_inv':alpha,
+        'candidate_complex_kz_imag_rad_m':-decay_direction*alpha,
+        'assumed_decay_direction_z':decay_direction,
         'candidate_phase_cycles':float(fitted_cycles), 'observed_phase_cycles':observed_cycles,
         'rank_one_ceiling':ceiling, 'singular_energy_fractions':[float(v) for v in rank_fractions[:5]],
         'coherent_trace_count':len(agreed), 'phase_trace_count':len(estimates),
@@ -319,7 +323,8 @@ def analyze_axial_wave(solver):
         raise ValueError('Expected three magnetic arrays with shape (Nr, Nz)')
     entries = _collect(magnetic,r,mask,available,indices)
     compare = bool(settings.get('kz_fit_compare_two_waves',True))
-    result = _analyze_window(z[mask],entries,settings,solver.dz,compare_two_waves=compare)
+    decay_direction = -1 if fit_side == 'left' else 1
+    result = _analyze_window(z[mask],entries,settings,solver.dz,compare_two_waves=compare, decay_direction=decay_direction)
     windows = []
     # Fixed overlapping halves: disclose all outcomes; never promote the best
     # subwindow into a global dispersion result.
@@ -331,7 +336,7 @@ def analyze_axial_wave(solver):
             if np.count_nonzero(local_mask) < 24:
                 continue
             local_entries = _collect(magnetic,r,local_mask,available,indices)
-            local_result = _analyze_window(z[local_mask],local_entries,settings,solver.dz,compare_two_waves=False)
+            local_result = _analyze_window(z[local_mask],local_entries,settings,solver.dz,compare_two_waves=False, decay_direction=decay_direction)
             windows.append({**local_result.diagnostics,'accepted':not bool(local_result.reason),
                             'purity':local_result.purity,'phase_cycles':local_result.cycles,
                             'reason':local_result.reason})
