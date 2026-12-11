@@ -34,8 +34,7 @@ def main():
                     end_smoothing=float(a["end_smoothing_m"]),
                     axial_order=int(cfg["solver"].get("axial_derivative_order",1)),
                     axial_direction=float(a.get("axial_direction",1)))
-                # The source constructor returns Jr,Jphi,Jz and charge defect.
-                jr,jphi,jz=result[:3]
+                (jr,jphi,jz),charge_defect=result
                 norm=lambda J: np.sqrt(np.sum((r*dr)[None,:]*abs((basis@J.T)*dz)**2,axis=1))
                 pz,pp=norm(jz),norm(jphi)
                 writer.writerows((hand,m,k,x,y) for k,x,y in zip(ks,pz,pp))
