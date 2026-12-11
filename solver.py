@@ -763,6 +763,7 @@ class HeliconSolver:
                 "passes_absolute_k_bounds": bool(abs_bounds_ok),
                 "spatial_decay_direction_z": int(-np.sign(kval.imag))}
             spectrum.append(row)
+            b = None
             if qep_ok and resolved and abs_bounds_ok and damping_ok:
                 # For the passive absorber this is the physical Faraday curl.
                 # Do not use a stretched curl as a physical magnetic diagnostic.
@@ -777,7 +778,11 @@ class HeliconSolver:
                     row.update(axial_power_arbitrary_amplitude_W=float(np.pi/mu_0*np.sum(w*np.real(er[mask]*np.conj(bp[mask])-ep[mask]*np.conj(br[mask])))),
                         radial_electric_norm_fraction=float(np.sum(w*abs(er[mask])**2)/max(norm_e,1e-300)),
                         outer_core_electric_norm_fraction=float(np.sum(w*(abs(er[mask])**2+abs(ep[mask])**2+abs(ez[mask])**2)*(r[mask]>=.85*self.r0)*(r[mask]<self.r0))/max(norm_e,1e-300)),
+                        vacuum_scaled_magnetic_to_electric_norm_ratio=float(c*c*np.sum(w*(abs(br[mask])**2+abs(bp[mask])**2+abs(bz[mask])**2))/max(norm_e,1e-300)),
                         mode_family_validated=False)
+                    mag=np.hypot(br_profile,bz_profile)
+                    parallel_e=np.divide(er*br_profile+ez*bz_profile,mag,out=np.zeros_like(er),where=mag>0)
+                    row["parallel_electric_norm_fraction"]=float(np.sum(w*abs(parallel_e[mask])**2)/max(norm_e,1e-300))
             if not qep_ok or participation <= 1e-8 or not np.isfinite(oscillation):
                 continue
             mode = {
@@ -789,6 +794,8 @@ class HeliconSolver:
                 "qep_relative_residual": float(qep_residual), "pml_formulation": formulation,
                 "axis_regularization": "coupled_m1" if axis_q is not None else "legacy",
                 "qep_residual_equation_space": "axis_constrained_Galerkin" if axis_q is not None else "full_collocated"}
+            if b is not None:
+                mode.update(Br=br.copy(),Bphi=bp.copy(),Bz=bz.copy(),mode_characterization=dict(row))
             if resolved and not damping_ok and kval.real > 0 and kval.imag <= 1e-6:
                 damped.append(mode)
             if not bounds_ok or not damping_ok:
