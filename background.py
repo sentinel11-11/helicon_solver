@@ -65,7 +65,14 @@ class Background:
             tangent = float(layer.get("loss_tangent", 0.0))
             if permittivity < 1 or tangent < 0:
                 raise ValueError("Invalid dielectric layer parameters")
-            mask = (self.R >= r_min) & (self.R <= r_max)
+            z_start = float(layer.get("z_start_m", 0.0))
+            z_end = float(layer.get("z_end_m", p["length"]))
+            if not np.all(np.isfinite([z_start,z_end])) or not 0 <= z_start < z_end <= float(p["length"]):
+                raise ValueError("Material layer axial bounds must lie inside the physical domain")
+            mask = ((self.R >= r_min) & (self.R <= r_max)
+                    & (self.Z >= z_start) & (self.Z < z_end))
+            if np.any(mask & (self.n_e > 0)):
+                raise ValueError("Plasma overlaps dielectric material; specify a compatible density profile or measured map")
             if np.any(self.material_mask & mask):
                 raise ValueError("Overlapping material layers")
             self.relative_permittivity[mask] = permittivity * (1.0 - 1j * tangent)
