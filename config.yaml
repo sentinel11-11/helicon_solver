@@ -177,4 +177,6 @@ output:
   save_hdf5: false
   save_scan_fields: true
   scan_extra_plots: true
+  save_equilibrium_plots: true  # One background overview per scan, before RF solving.
+  equilibrium_r_positions_m: [0.0, 0.01, 0.02, 0.03]
   dpi: 160
