@@ -5,7 +5,7 @@
 plasma:
   radius: 0.035
   length: 0.608
-  B0: 0.03
+  B0: 0.024  # Nominal field at the Hall measurement section, not a rescaling factor.
   n_e_peak: 1.0e18
   T_e: 3.0
   nu_en: 1.0e7
@@ -22,33 +22,34 @@ plasma:
     model: plmm_assembly
     uniform_bias_T: 0.0
     normalization:
-      enabled: true
-      mode: solenoid_only
-      target_B0_T: 0.03
-      reference: central_axis_mean
-      center_m: 0.304
-      window_m: 0.152
+      enabled: false
     solenoid:
-      radius_m: 0.085
-      sections:
-      - z_start_m: 0.0
-        z_end_m: 0.284
-        turns: 1.0
-        current_A: 1.0
-        current_sign: 1.0
-        axial_samples: 64
-      - z_start_m: 0.324
-        z_end_m: 0.608
-        turns: 1.0
-        current_A: 1.0
-        current_sign: 1.0
-        axial_samples: 64
-      axial_quadrature: gauss_legendre
+      # z=0 is the cathode-side chamber end. The midpoint between turns 34 and 35 is at z=0.300 m.
+      # Their center-to-center spacing is 8.19 mm + 35 mm.
+      windings:
+      - name: main_cathode_side
+        radius_m: 0.0915
+        turn_count: 34
+        first_turn_z_m: 0.008135
+        turn_spacing_m: 0.00819
+        current_A: 200.0
+      - name: main_antenna_side
+        radius_m: 0.0915
+        turn_count: 35
+        first_turn_z_m: 0.321595
+        turn_spacing_m: 0.00819
+        current_A: 200.0
+      - name: auxiliary
+        radius_m: 0.168
+        turn_count: 7
+        first_turn_z_m: 0.812
+        turn_spacing_m: 0.006  # Approximation from the winding span in Fig. 2.2.
+        current_A: 100.0
     magnets:
       count: 8
       length_m: 0.608
       cross_section_m: 0.018
-      center_radius_m: 0.045
+      center_radius_m: 0.103  # Estimated from Fig. 2.3a.
       z_center_m: 0.304
       azimuths_deg:
       - 0.0
@@ -72,6 +73,8 @@ plasma:
       remanence_T: 1.2
       segments: 16
       axisymmetric_average_samples: 8
+domain:
+  axial_buffer_after_m: 0.03  # Numerical continuation for the absorber.
 wave:
   frequency: 10000000.0
   frequencies:
@@ -101,10 +104,11 @@ solver:
   ilu_drop_tol: 0.001
   ilu_fill_factor: 8.0
   artificial_loss: 0.0
-  dispersion_z_m: 0.5
+  dispersion_z_m: 0.300
   kz_r_min_fraction: 0.45
   kz_r_max_fraction: 0.9
   kz_r_max_multiplier: 20.0
+  kz_fit_side: left
   kz_fit_max_rad_m: 80.0
   kz_fit_max_alpha_m_inv: 15.0
   kz_fit_min_cycles: 1.0
@@ -120,8 +124,8 @@ solver:
   axial_derivative_order: 1
 antenna:
   type: closed_half_helix_two_arm
-  # Located at the right end of the second solenoid section (z=0.508...0.608 m).
-  z_position: 0.508
+  # Preserve the selected right-end antenna geometry for comparison.
+  z_position: 0.502
   length: 0.1
   radius_m: 0.04
   radial_width_m: 0.0005
@@ -158,7 +162,7 @@ scan:
   - 0.015
   - 0.02
 output:
-  results_dir: results_plmm_10MHz
+  results_dir: results_plmm_10MHz_magnetic_system
   save_hdf5: false
   save_scan_fields: true
   scan_extra_plots: true

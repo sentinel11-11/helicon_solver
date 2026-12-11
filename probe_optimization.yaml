@@ -1,4 +1,4 @@
-fields_root: results_plmm_10MHz
+fields_root: results_plmm_10MHz_magnetic_system
 modes:
 - 1
 frequencies_Hz:

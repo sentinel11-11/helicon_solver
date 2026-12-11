@@ -122,6 +122,12 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
     radius = float(ant.get("radius_m", float(ant.get("radius_factor", 0.8)) * a))
     if not 0 < radius < extent:
         raise ValueError("Antenna radius must be inside the computational domain")
+    axial_step = (z_max - z_min) / nz
+    antenna_start = float(ant["z_position"])
+    if (antenna_start < z_min + axial_pml * axial_step
+            or antenna_start + antenna_length > z_max - axial_pml * axial_step):
+        raise ValueError("The active antenna overlaps the axial absorber. Adjust the domain or antenna position.")
+
     given_width = float(ant.get("radial_width_m", 0.0))
     if given_width < 0:
         raise ValueError("Antenna radial width must not be negative")
@@ -321,21 +327,26 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
             raise ValueError("PLM-M magnet length must be 0.608 m")
         if not np.isclose(float(magnets.get("cross_section_m", 0.018)), 0.018, rtol=0.0, atol=1e-12):
             raise ValueError("PLM-M magnet cross-section side must be 0.018 m")
-        if len(sections) != 2:
-            raise ValueError("PLM-M solenoid must be configured as two sections")
-        coil_radius = float(magnetic.get("solenoid", {}).get("radius_m", 0.04))
-        from magnetic_system import _section_geometry
-        edges = np.linspace(0.0, length, 3)
-        intersects_axially = any(
-            max(float(ant["z_position"]), start) < min(float(ant["z_position"]) + antenna_length, end)
-            for start, end in (_section_geometry(section, edges[i], edges[i+1])
-                               for i, section in enumerate(sections))
-        )
-        if intersects_axially and abs(radius - coil_radius) <= 3 * width:
-            warnings.append(
-                f"RF source radius {radius:g} m overlaps the configured idealized solenoid sheet "
-                f"at {coil_radius:g} m over the antenna's z interval; verify coil radius and antenna "
-                "placement. Magnetic hardware is not represented as an RF conductor")
+        from magnetic_system import _discrete_windings, _section_geometry
+        if "windings" in solenoid:
+            windings = [(coil_radius, positions[0], positions[-1])
+                        for coil_radius, positions, _ in _discrete_windings(solenoid)]
+        else:
+            if len(sections) != 2:
+                raise ValueError("The legacy solenoid model requires two sections")
+            coil_radius = float(solenoid.get("radius_m", 0.04))
+            edges = np.linspace(0.0, length, 3)
+            windings = [(coil_radius, *_section_geometry(section, edges[i], edges[i+1]))
+                        for i, section in enumerate(sections)]
+        antenna_start = float(ant["z_position"])
+        antenna_end = antenna_start + antenna_length
+        for coil_radius, start, end in windings:
+            if end >= antenna_start and start <= antenna_end and abs(radius - coil_radius) <= 3 * width:
+                warnings.append(
+                    f"RF source radius {radius:g} m overlaps the configured idealized solenoid "
+                    f"at {coil_radius:g} m over the antenna's z interval. Verify coil and antenna placement. "
+                    "The solenoid is not represented as an RF conductor."
+                )
         warnings.append("The PLM-M field model uses the supplied 8 x (0.608 m, 0.018 m square) magnet dimensions")
         magnet_side = float(magnets.get("cross_section_m", 0.018))
         magnet_center_radius = float(magnets.get("center_radius_m", 0.045))
@@ -366,7 +377,7 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
                     "RF model to retain the discrete magnet structure."
                 )
         if magnetic.get("geometry_status", "provisional") != "measured":
-            warnings.append("Magnet coordinates, polarities and solenoid calibration are provisional")
+            warnings.append("Check coordinates estimated from the magnetic system drawing against the assembly")
         if magnetic.get("normalization", {}).get("enabled", True):
             warnings.append("The assembly field is normalized to plasma.B0 because coil current and remanence calibration are not supplied")
         nozzle = config.get("geometry", {}).get("nozzle", {})

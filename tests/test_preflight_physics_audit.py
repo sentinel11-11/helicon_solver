@@ -12,6 +12,7 @@ class PreflightPhysicsAuditTests(unittest.TestCase):
         config = yaml.safe_load(config_path.read_text(encoding="utf-8"))
         # This test targets the plasma audit, not the antenna's axial placement.
         config["antenna"]["z_position"] = 0.507
+        config["plasma"]["magnetic_field"]["magnets"]["center_radius_m"] = 0.045
         report = validate_project_config(config)
         warnings = [message for message in report.warnings if "Re(P)=0 dielectric-zero transition" in message]
         self.assertEqual(len(warnings), 1)

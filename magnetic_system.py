@@ -57,16 +57,41 @@ def _loop_field(rho: np.ndarray, z: np.ndarray, radius: float, current: float) -
     return br, bz
 
 
+def _discrete_windings(solenoid: dict[str, Any]):
+    """Read the axial coordinates and currents of explicitly modelled windings."""
+    windings = solenoid["windings"]
+    if not isinstance(windings, list) or not windings or solenoid.get("sections"):
+        raise ValueError("Configure a nonempty list of windings or legacy sections")
+    for winding in windings:
+        count = int(winding["turn_count"])
+        radius = float(winding["radius_m"])
+        start = float(winding["first_turn_z_m"])
+        pitch = float(winding["turn_spacing_m"])
+        current = float(winding["current_A"])
+        if (count < 1 or count != float(winding["turn_count"]) or radius <= 0 or pitch <= 0
+                or not np.all(np.isfinite([radius, start, pitch, current]))):
+            raise ValueError("Invalid discrete solenoid winding")
+        yield radius, start + pitch * np.arange(count), current
+
+
 def _solenoid_field(R: np.ndarray, Z: np.ndarray, spec: dict[str, Any], length: float) -> tuple[np.ndarray, np.ndarray]:
     solenoid = spec.get("solenoid", {})
+    br = np.zeros_like(R, dtype=float)
+    bz = np.zeros_like(R, dtype=float)
+    if "windings" in solenoid:
+        for radius, positions, current in _discrete_windings(solenoid):
+            for position in positions:
+                loop_br, loop_bz = _loop_field(R, Z - position, radius, current)
+                br += loop_br
+                bz += loop_bz
+        return br, bz
+
     sections = solenoid.get("sections", [])
     if len(sections) != 2:
         raise ValueError("plmm_assembly.solenoid.sections must contain exactly two sections")
     radius = float(solenoid.get("radius_m", 0.04))
     if radius <= 0:
         raise ValueError("The solenoid radius must be positive")
-    br = np.zeros_like(R, dtype=float)
-    bz = np.zeros_like(R, dtype=float)
     default_edges = np.linspace(0.0, length, 3)
     for index, section in enumerate(sections):
         start, end = _section_geometry(section, float(default_edges[index]), float(default_edges[index + 1]))
@@ -192,6 +217,24 @@ def _magnet_field_axisymmetric(R: np.ndarray, Z: np.ndarray, magnets: dict[str, 
     return br_avg, bz_avg
 
 
+def _winding_metadata(spec: dict[str, Any]) -> dict[str, Any]:
+    solenoid = spec.get("solenoid", {})
+    if "windings" in solenoid:
+        return {
+            "solenoid_sections": len(solenoid["windings"]),
+            "solenoid_axial_quadrature": ["discrete_turns"] * len(solenoid["windings"]),
+            "solenoid_windings": solenoid["windings"],
+        }
+    sections = solenoid.get("sections", [])
+    return {
+        "solenoid_sections": len(sections),
+        "solenoid_axial_quadrature": [
+            str(section.get("axial_quadrature", solenoid.get("axial_quadrature", "gauss_legendre")))
+            for section in sections
+        ],
+    }
+
+
 def build_magnetic_field(r: np.ndarray, z: np.ndarray, R: np.ndarray, Z: np.ndarray,
                          spec: dict[str, Any], target_b0: float) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
     key = _cache_key(r, z, spec, target_b0)
@@ -226,8 +269,7 @@ def build_magnetic_field(r: np.ndarray, z: np.ndarray, R: np.ndarray, Z: np.ndar
         "magnet_count": 8,
         "magnet_length_m": 0.608,
         "magnet_cross_section_m": 0.018,
-        "solenoid_sections": 2,
-        "solenoid_axial_quadrature": [str(section.get("axial_quadrature", spec.get("solenoid", {}).get("axial_quadrature", "gauss_legendre"))) for section in spec.get("solenoid", {}).get("sections", [])],
+        **_winding_metadata(spec),
         "normalization_enabled": normalized,
         "normalization_mode": normalization_mode,
         "normalization_scale": scale,
@@ -283,8 +325,7 @@ def build_magnetic_field_3d(x: np.ndarray, y: np.ndarray, z: np.ndarray,
         "magnet_count": 8,
         "magnet_length_m": 0.608,
         "magnet_cross_section_m": 0.018,
-        "solenoid_sections": 2,
-        "solenoid_axial_quadrature": [str(section.get("axial_quadrature", spec.get("solenoid", {}).get("axial_quadrature", "gauss_legendre"))) for section in spec.get("solenoid", {}).get("sections", [])],
+        **_winding_metadata(spec),
         "normalization_enabled": normalized,
         "normalization_mode": normalization_mode,
         "normalization_scale": scale,
