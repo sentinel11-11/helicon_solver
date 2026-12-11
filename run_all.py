@@ -18,6 +18,7 @@ import numpy as np
 import yaml
 
 from diagnostics import Diagnostics
+from equilibrium_diagnostics import save_solver_equilibrium
 from main import load_config, save_fields, save_wave_analysis
 from plasma import configured_theoretical_kz
 from preflight import print_preflight, validate_project_config
@@ -48,7 +49,7 @@ COLUMNS = (
 SOURCE_FILES = (
     "antenna_sources.py", "preflight.py", "solver.py", "discretization.py", "plasma.py", "boundary.py", "background.py", "magnetic_system.py", "magnetic_3d.py", "field_calibration.py", "probe_optimization.py", "double_layer.py",
     "probe.py", "wave_analysis.py", "diagnostics.py", "main.py", "run_all.py",
-    "domain.py", "energy.py", "quadratic_modes.py",
+    "domain.py", "energy.py", "quadratic_modes.py", "equilibrium_diagnostics.py",
 )
 
 
@@ -276,6 +277,12 @@ def main(
         output = path.parent / output
     output.mkdir(parents=True, exist_ok=True)
     fingerprint = _fingerprint(base)
+    if plots and base["output"].get("save_equilibrium_plots", True):
+        # Equilibrium is common to all frequency/m cases. Generate once before
+        # the scan (also when all completed cases are reused by --resume).
+        equilibrium = HeliconSolver(checked, build_operator=False)
+        save_solver_equilibrium(equilibrium, output, source_fingerprint=fingerprint)
+        del equilibrium
     save_fields_enabled = bool(base["output"].get("save_scan_fields", True)) if save_scan_fields is None else save_scan_fields
     rows: list[dict[str, Any]] = []
     previous: dict[int, tuple[dict[str, Any], float] | None] = {mode: None for mode in azimuthal_modes}
