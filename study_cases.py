@@ -13,6 +13,9 @@ def main():
     parser.add_argument("--output", default="study_configs")
     parser.add_argument("--extended-length-m", type=float)
     parser.add_argument("--radial-extent-m", type=float)
+    parser.add_argument("--expansion-start-m", type=float)
+    parser.add_argument("--expanded-plasma-radius-m", type=float)
+    parser.add_argument("--exit-density-factor", type=float)
     parser.add_argument("--quartz-inner-m", type=float)
     parser.add_argument("--quartz-outer-m", type=float)
     parser.add_argument("--quartz-epsilon-r", type=float)
@@ -69,6 +72,15 @@ def main():
             g["Nr"]=math.ceil(args.radial_extent_m/dr)
             g["dispersion_Nr"]=g["Nr"]
         c["antenna"]["z_position"]=.495-.5*float(c["antenna"]["length"])
+        expansion=(args.expansion_start_m,args.expanded_plasma_radius_m,args.exit_density_factor)
+        if any(v is not None for v in expansion):
+            if any(v is None for v in expansion):
+                parser.error("provide expansion start, terminal radius and exit density factor")
+            za,ra,na=expansion
+            if not (0<za<length and 0<ra<float(g["radial_extent"]) and na>=0):
+                parser.error("invalid prescribed expansion parameters")
+            p["radius_axial"]={"points":[[0.,float(p["radius"])],[za,float(p["radius"])],[length,ra]]}
+            p["density_axial"]={"model":"points","points":[[0.,1.],[za,1.],[length,na]]}
         quartz=(args.quartz_inner_m,args.quartz_outer_m,args.quartz_epsilon_r)
         if any(v is not None for v in quartz):
             if any(v is None for v in quartz):
@@ -79,7 +91,7 @@ def main():
             c.setdefault("materials",{}).setdefault("layers",[]).append(dict(
                 inner_radius_m=inner,outer_radius_m=outer,epsilon_r=eps,
                 loss_tangent=args.quartz_loss_tangent,z_start_m=.42,z_end_m=.84))
-        c["study_status"]="illustrative extended cylindrical geometry; density extension not measured; no resolved expansion chamber wall"
+        c["study_status"]="illustrative extended geometry; density/radius extension not measured; no resolved expansion chamber wall"
         save("extended_provisional",c)
 if __name__=="__main__":
     main()
