@@ -178,12 +178,34 @@ def validate_project_config(config: dict[str, Any]) -> PreflightReport:
     density_map_configured = bool(p.get("density_map_csv"))
     axial_density_model = str(p.get("density_axial", {}).get("model", "uniform")).lower()
     radial_non_pml_limit = extent * (1.0 - radial_pml / nr)
+    if p.get("radius_axial"):
+        points=np.asarray(p["radius_axial"]["points"],dtype=float)
+        if (points.ndim!=2 or points.shape[1]!=2 or len(points)<2
+                or not np.all(np.isfinite(points)) or np.any(np.diff(points[:,0])<=0)
+                or points[0,0]>0 or points[-1,0]<length
+                or np.any(points[:,1]<=0)
+                or np.max(points[:,1])>=min(radial_non_pml_limit,extent*(1-modal_layer/modal_nr))):
+            raise ValueError("Invalid radius_axial profile or radial absorber overlap")
+        if profile=="parabolic_exponential_edge" and edge_scale_length_m>=np.min(points[:,1]):
+            raise ValueError("Exponential edge scale must be smaller than every local radius")
+        warnings.append("Axially varying plasma radius is prescribed, not a measured expansion equilibrium; plots using plasma.radius are nominal reference lines")
+    if config.get("study_status"):
+        warnings.append(str(config["study_status"]))
+    for layer in config.get("materials",{}).get("layers",[]):
+        ri,ro=float(layer["inner_radius_m"]),float(layer["outer_radius_m"])
+        za,zb=float(layer.get("z_start_m",0)),float(layer.get("z_end_m",length))
+        eps,tan=float(layer["epsilon_r"]),float(layer.get("loss_tangent",0))
+        if (not np.all(np.isfinite([ri,ro,za,zb,eps,tan])) or not a<=ri<ro<radial_non_pml_limit
+                or not 0<=za<zb<=length or eps<1 or tan<0):
+            raise ValueError("Invalid dielectric annulus bounds or radial absorber overlap")
+        if ro-ri < 2*extent/nr:
+            warnings.append("Dielectric layer spans fewer than two radial cells; interface convergence is required")
     if density_map_configured:
         warnings.append(
             "Cold-plasma Re(P)=0 audit is not evaluated for density_map_csv; "
             "inspect Re(P) and the local density scale length from the supplied map."
         )
-    elif axial_density_model != "uniform":
+    elif axial_density_model != "uniform" or p.get("radius_axial"):
         warnings.append(
             "Cold-plasma Re(P)=0 audit assumes an axially uniform analytic density profile; "
             "the configured axial density variation is not included in this estimate."
