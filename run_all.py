@@ -236,7 +236,6 @@ def main(
 ) -> list[dict[str, Any]]:
     path = Path(config_path).resolve()
     base = load_config(str(path))
-    report = validate_project_config(base)
     frequencies = sorted(set(float(f) for f in base["wave"]["frequencies"]))
     azimuthal_modes = sorted(set(int(m) for m in base["wave"]["m_modes"]))
     if modes is not None:
@@ -253,7 +252,11 @@ def main(
     if not frequencies or not azimuthal_modes:
         raise ValueError("No cases remain after filtering")
 
-    report = replace(report, frequency_count=len(frequencies), mode_count=len(azimuthal_modes))
+    # Validate exactly the cases selected on the command line.
+    checked = yaml.safe_load(yaml.safe_dump(base))
+    checked["wave"].update(frequencies=frequencies, frequency=frequencies[0],
+                           m_modes=azimuthal_modes, m_mode=azimuthal_modes[0])
+    report = validate_project_config(checked)
     print_preflight(report)
     runs = [(f, m) for f in frequencies for m in azimuthal_modes]
     print("=" * 68)
