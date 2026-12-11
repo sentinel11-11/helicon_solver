@@ -25,11 +25,26 @@ class Background:
         self.R, self.Z = np.meshgrid(self.r, self.z, indexing="ij")
         p = config["plasma"]
         self.radius = float(p["radius"])
-        self.n_e = density_profile(
-            self.R, self.radius, float(p["n_e_peak"]),
-            p.get("profile", "parabolic"),
-            edge_scale_length_m=p.get("edge_scale_length_m"),
-        )
+        radius_spec = p.get("radius_axial")
+        local_radius = np.full(len(self.z),self.radius)
+        if radius_spec:
+            points = np.asarray(radius_spec["points"],dtype=float)
+            self._validate_points(points)
+            if np.any(points[:,1]<=0) or points[0,0]>0 or points[-1,0]<float(p["length"]):
+                raise ValueError("radius_axial points must cover physical length with positive radii")
+            radial_limit = float(config["grid"]["radial_extent"])*(1-int(config["grid"]["pml_r"])/int(config["grid"]["Nr"]))
+            if np.max(points[:,1])>=radial_limit:
+                raise ValueError("Axially varying plasma radius overlaps radial absorber")
+            local_radius=np.interp(self.z,points[:,0],points[:,1])
+            self.n_e=np.column_stack([density_profile(self.r, a, float(p["n_e_peak"]),
+                p.get("profile","parabolic"),edge_scale_length_m=p.get("edge_scale_length_m"))
+                for a in local_radius])
+        else:
+            self.n_e = density_profile(
+                self.R, self.radius, float(p["n_e_peak"]),
+                p.get("profile", "parabolic"),
+                edge_scale_length_m=p.get("edge_scale_length_m"),
+            )
         self.n_e *= self._axial_factor(p.get("density_axial"))
         if p.get("density_map_csv"):
             data = np.genfromtxt(p["density_map_csv"], names=True, delimiter=",", encoding="utf-8")
@@ -42,7 +57,7 @@ class Background:
                 mask = ~np.isfinite(values)
                 values[mask] = NearestNDInterpolator(points, data["n_e_m3"])(
                     self.R.ravel()[mask], self.Z.ravel()[mask])
-            self.n_e = np.where(self.R < self.radius, values.reshape(self.R.shape), 0.0)
+            self.n_e = np.where(self.R < local_radius[None,:], values.reshape(self.R.shape), 0.0)
         self.nu_e = np.full_like(self.R, float(p.get("nu_en", 0.0)))
         self.nu_i = np.full_like(self.R, float(p.get("nu_in", 0.0)))
         if p.get("electron_collision_axial"):
