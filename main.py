@@ -11,6 +11,7 @@ import numpy as np
 import yaml
 
 from diagnostics import Diagnostics
+from equilibrium_diagnostics import save_solver_equilibrium
 from probe import MagneticProbe, ThreeAxisProbe, simulate_probe_scan
 from solver import HeliconSolver
 from preflight import validate_project_config, print_preflight
@@ -96,6 +97,8 @@ def main(config_path="config.yaml", *, dry_run=False):
     output.mkdir(parents=True, exist_ok=True)
     started = perf_counter()
     solver = HeliconSolver(config)
+    if config["output"].get("save_equilibrium_plots", True):
+        save_solver_equilibrium(solver, output)
     if solver.double_layer is not None:
         solver.double_layer.export(output / "prescribed_double_layer.csv")
     solver.solve()
