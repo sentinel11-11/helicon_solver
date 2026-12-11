@@ -111,6 +111,7 @@ def _save_mode(path: Path, mode: dict[str, Any]) -> None:
         pml_formulation=np.array(mode.get("pml_formulation", "unknown")),
         axis_regularization=np.array(mode.get("axis_regularization", "legacy")),
         qep_residual_equation_space=np.array(mode.get("qep_residual_equation_space", "unknown")),
+        **{key:mode[key] for key in ("Br","Bphi","Bz") if key in mode},
     )
 
 
@@ -390,6 +391,31 @@ def main(
                     require_resolved=require_resolved,
                 )
             _save_mode(mode_path, selected)
+            # A local shape comparison is independent of the whistler-based
+            # selection score; it is not a biorthogonal modal expansion.
+            characterization = dict(selected.get("mode_characterization", {}))
+            jr = int(np.argmin(abs(solver.z-solver.dispersion_z_m)))
+            r_mode = selected["r"]
+            mask_mode = r_mode < solver.r0
+            weights = np.sqrt(r_mode[mask_mode])
+            def local_overlap(keys, driven):
+                v = np.concatenate([weights*np.asarray(selected[key])[mask_mode] for key in keys])
+                samples = []
+                for field in driven:
+                    trace = field[:,jr]
+                    samples.append(weights*(np.interp(r_mode[mask_mode],solver.r,trace.real)
+                                            +1j*np.interp(r_mode[mask_mode],solver.r,trace.imag)))
+                u = np.concatenate(samples)
+                den = np.linalg.norm(u)*np.linalg.norm(v)
+                return float(abs(np.vdot(u,v))/den) if den>0 else None
+            characterization.update({
+                "local_z_m":float(solver.z[jr]),
+                "electric_driven_shape_overlap":local_overlap(("Er","Ephi","Ez"),(solver.Er,solver.Ephi,solver.Ez)),
+                "magnetic_driven_shape_overlap":local_overlap(("Br","Bphi","Bz"),solver.compute_magnetic_field()) if "Br" in selected else None,
+                "mode_family_validated":False,
+                "selection_note":"Local shape overlap only; not a modal excitation coefficient or independent dispersion validation."
+            })
+            _atomic_json(case_dir/"selected_mode_characterization.json",characterization)
             if not selected.get("radial_grid_resolved", False):
                 print(
                     f"[mesh warning] m={mode}: selected radial eigenmode fails the "
